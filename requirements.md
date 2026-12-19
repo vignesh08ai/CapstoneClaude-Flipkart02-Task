@@ -1,0 +1,81 @@
+# Flipkart-style E-commerce – Requirements
+
+Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
+
+## 1. Scope and Decisions
+
+| Topic | Decision |
+|---|---|
+| Users | Customers only (seller/admin tools out of scope) |
+| Platforms | Responsive web, including mobile web (no native apps) |
+| Authentication | Guest checkout allowed; registration optional |
+| Payments | Mock/simulated gateway for UPI, Card and COD (no real money movement) |
+| Returns | Eligible return window is configurable per product category |
+| Order status updates | Produced via internal API / simulated events; UI polls or refreshes |
+| Notifications | Email/SMS out of scope |
+| Scale | 100 concurrent users (assumption: "100" read as concurrent users) |
+| Locale | INR currency, Indian addresses, English + Hindi |
+
+## 2. Functional Requirements
+
+### 2.1 Product Catalogue, Search & Filtering
+- **FR-1.1** Users can search products by keyword.
+- **FR-1.2** Results can be filtered by category, price range (₹), brand and customer rating; filters can be combined and cleared.
+- **FR-1.3** Results show an empty-state message when nothing matches.
+- **FR-1.4** The product detail page shows images, price, stock availability, variant selectors (size/colour), key specifications and seller info.
+- **FR-1.5** Selecting a variant updates price, images and stock availability for that variant.
+- **FR-1.6** Out-of-stock variants are clearly marked and cannot be added to cart.
+
+### 2.2 Cart
+- **FR-2.1** Users (guest or registered) can add items, change quantities and remove items.
+- **FR-2.2** The cart shows real-time subtotal, discounts and estimated delivery charges, recalculated on every change.
+- **FR-2.3** The cart persists across page reloads and sessions (guest cart via browser identifier; registered users' cart stored server-side). A guest cart merges into the user's cart on login.
+- **FR-2.4** Quantity is limited to available stock; the user is told when the limit is reached.
+
+### 2.3 Checkout
+- **FR-3.1** Users can enter/select a delivery address (guests enter name, phone, email, address with PIN code validation).
+- **FR-3.2** Users can pick a payment option: UPI, Card or Cash on Delivery (all mocked).
+- **FR-3.3** Placing an order deducts inventory **atomically**; concurrent orders must never oversell stock.
+- **FR-3.4** If stock is insufficient at placement, the order is rejected with a clear message and the cart is adjusted.
+- **FR-3.5** Mock payment failure leaves the order unplaced and inventory unchanged; the user can retry or choose another method.
+- **FR-3.6** Order placement is idempotent (double-click / retry does not create duplicate orders).
+- **FR-3.7** An order confirmation with an order ID is shown on success.
+
+### 2.4 Order Tracking & Lifecycle
+- **FR-4.1** Registered users can view their order history; guests can look up an order using order ID plus phone/email.
+- **FR-4.2** Each order shows a status timeline: Placed → Packed → Shipped → Out for Delivery → Delivered, with timestamps.
+- **FR-4.3** Status changes only move forward through the allowed transitions (plus Cancelled / Returned branches); invalid transitions are rejected.
+- **FR-4.4** Status updates are applied through an internal API/simulated events and appear in the UI within 30 seconds (poll/refresh).
+
+### 2.5 Cancellations & Returns
+- **FR-5.1** Users can cancel an order that has not yet shipped (Placed or Packed); inventory is restored on cancellation.
+- **FR-5.2** Users can request a return/refund for a delivered order within the return window configured for the product's category.
+- **FR-5.3** Requests outside the window are refused with the reason and window shown.
+- **FR-5.4** Refunds (mocked) go to the original payment method; for COD the user provides refund details.
+- **FR-5.5** Return/cancel status is visible in the order timeline.
+
+## 3. Non-Functional Requirements
+
+| ID | Area | Requirement |
+|---|---|---|
+| NFR-1 | Performance | Supports 100 concurrent users; search results p95 < 1 s; page load < 3 s on a typical broadband connection |
+| NFR-2 | Concurrency/Integrity | Inventory deduction is atomic and consistent (transaction/locking); no overselling under concurrent checkout |
+| NFR-3 | Availability | 99.9% monthly availability |
+| NFR-4 | Durability | Orders, payments and inventory data are durable; regular backups and recovery supported |
+| NFR-5 | Accessibility | WCAG 2.1 AA compliance |
+| NFR-6 | Responsiveness | Usable on mobile, tablet and desktop browsers |
+| NFR-7 | Localisation | Prices in INR (₹, Indian number format); Indian address format with PIN validation; UI in English and Hindi |
+| NFR-8 | Security (baseline, assumed) | HTTPS only; input validation; no real card data stored; guest order lookup protected against enumeration |
+| NFR-9 | Usability | Clear error messages and loading states for all flows |
+
+## 4. Out of Scope
+- Seller/admin back office and catalogue management
+- Native mobile apps
+- Real payment gateway and real logistics integration
+- Email/SMS/push notifications
+
+## 5. Assumptions and Open Items
+- "100" for scale was interpreted as 100 concurrent users; confirm.
+- Security was not selected as a focus area; only a baseline is included. Confirm whether fuller requirements are needed.
+- Default return windows per category need to be provided by the business (e.g. a configuration table).
+- Discount rules and delivery-charge rules are not defined in the source and need definition.
