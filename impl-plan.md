@@ -12,13 +12,14 @@ Derived from `architecture.md` (with decisions D-1 to D-8 from `design-review.md
 | T04 | Done | Error body, correlation id, idempotency-key handling, OpenAPI |
 | T05 | Partial | Health and probes done; structured logs and metrics not done |
 | T06 | Done | Next.js 16 app in `frontend/`: English and Hindi routes, INR formatting, API client, accessible layout shell, a11y lint rules and axe tests, CI job. Uses `next-intl` (D-16) |
+| T07 | Done | `GET/POST/DELETE /api/v1/session`, `GuestSession` controller parameter with CSRF enforcement, hashed tokens, 30-day expiry with hourly renewal, nightly cleanup. Frontend `session.ts` client. Verified end to end through the frontend proxy. **Not yet rate limited** (T37) |
 | T15, T15a | On hold | At the owner's request (pricing, discounts, delivery charges, coupons) |
 | T08, T16, T18 | Removed | Guest-only (D-17): no registration, login or registered cart |
 | T09 | Done | Schema (V2), importer, and generated seed of 504 products. Import format is tab-separated (TSV), not CSV, so values can contain commas |
 | T10 | Done | `GET /api/v1/products`. Search uses trigram matching, see D-15 |
 | T11 | Done | `GET /api/v1/products/{id}` |
 
-All other tasks are not started. 77 backend and 36 frontend automated tests pass.
+All other tasks are not started. 116 backend and 52 frontend automated tests pass.
 
 ## 1. How to Read This Plan
 

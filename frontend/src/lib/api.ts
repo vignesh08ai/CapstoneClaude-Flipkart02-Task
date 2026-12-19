@@ -81,6 +81,49 @@ export interface RequestOptions {
   base?: string;
 }
 
+export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
+
+export interface WriteOptions extends RequestOptions {
+  /** Sent as X-CSRF-Token. Required by every session-protected endpoint that changes data. */
+  csrfToken?: string;
+  /** Sent as Idempotency-Key. Required where a retry must not repeat the action (placing an order). */
+  idempotencyKey?: string;
+}
+
+/** POST, PUT, PATCH or DELETE with an optional JSON body. A 204 response gives `undefined`. */
+export async function apiSend<T = void>(
+  method: WriteMethod,
+  path: string,
+  body?: unknown,
+  options: WriteOptions = {},
+): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.csrfToken) headers["X-CSRF-Token"] = options.csrfToken;
+  if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
+
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, undefined, options.base), {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      // The session cookie is HttpOnly and same-origin; the browser attaches it, scripts never see it.
+      credentials: "same-origin",
+      signal: options.signal,
+    });
+  } catch (e) {
+    throw new NetworkError(e);
+  }
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}
+
 export async function apiGet<T>(
   path: string,
   params?: Record<string, QueryValue>,

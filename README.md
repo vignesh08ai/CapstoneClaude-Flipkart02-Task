@@ -32,7 +32,17 @@ cd backend
 
 Integration tests (`*IT`) start a real PostgreSQL inside the test JVM, so they run without Docker.
 
-To run the application you need PostgreSQL. With Docker: `docker compose up -d`, then `./mvnw spring-boot:run`.
+To try the application without Docker or any database install, run it on a throwaway embedded PostgreSQL
+(data is lost when it stops):
+
+```
+STOREFRONT_SEED_ENABLED=true ./mvnw spring-boot:test-run     # Windows PowerShell: $env:STOREFRONT_SEED_ENABLED="true"; ./mvnw.cmd spring-boot:test-run
+```
+
+Then start the frontend (`npm run dev` in `frontend/`) and open http://localhost:3000. Over plain HTTP some browsers
+refuse `Secure` cookies; if the session does not stick, also set `STOREFRONT_SESSION_SECURE_COOKIE=false` for the backend.
+
+With a real PostgreSQL (for example `docker compose up -d`): `./mvnw spring-boot:run`.
 Settings come from `DB_URL`, `DB_USER`, `DB_PASSWORD` (defaults match `docker-compose.yml`).
 
 Useful URLs when running: `/actuator/health`, `/v3/api-docs`, `/swagger-ui.html`.
@@ -78,6 +88,22 @@ Hindi text is machine-generated and needs review by a Hindi speaker (decision D-
 To load a real catalogue, write `products.tsv`, `variants.tsv` and optionally `translations.tsv` in the same
 tab-separated format (see the header of `CatalogueImporter`) into a folder and set
 `STOREFRONT_SEED_LOCATION=file:/path/to/folder/`. Re-importing updates products and prices and never resets stock.
+
+## Guest session (task T07)
+
+There are no accounts (decision D-17). A visitor gets a session when they first need one.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/session` | Is there a session? Returns the CSRF token if so. Never creates one |
+| `POST /api/v1/session` | Start a session (sets the cookie), or return the existing one |
+| `DELETE /api/v1/session` | End the session and forget this browser. Needs `X-CSRF-Token` |
+
+- The cookie (`__Host-sid`) is HttpOnly, Secure and SameSite=Lax. The server stores only a hash of its value.
+- A controller method that takes a `GuestSession` parameter is protected: no valid cookie gives 401 `SESSION_REQUIRED`;
+  any method other than GET, HEAD or OPTIONS also needs the `X-CSRF-Token` header, otherwise 403 `CSRF_INVALID`.
+- In the frontend use `sendWithSession(...)` from `src/lib/session.ts`. It starts the session on demand, sends the CSRF
+  token, and retries once if the session has expired.
 
 ## Conventions (task T04)
 

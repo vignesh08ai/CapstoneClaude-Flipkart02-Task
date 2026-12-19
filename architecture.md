@@ -307,7 +307,7 @@ Environments: local (Docker Compose), test, production.
 |---|---|
 | Postgres search may not scale or rank as well as a search engine | Keep search behind a `SearchService` interface so OpenSearch can replace it |
 | Single database is a shared dependency | Multi-AZ failover, backups; acceptable at this scale |
-| Guest sessions and carts add write load and rows to PostgreSQL (every first visit creates a session) | Create the session only when a visitor first needs one (adds to cart or places an order), not on every page view; a nightly job deletes sessions expired for 30 days; index on `expires_at` |
+| Guest sessions and carts add write load and rows to PostgreSQL (every first visit creates a session) | Create the session only when a visitor first needs one (adds to cart or places an order), not on every page view; a nightly job deletes expired sessions (renewal writes at most once an hour per session); index on `expires_at` |
 | A guest who clears cookies or switches device loses the cart and the "my orders" list | Accepted (no accounts). Orders stay reachable from any device with the order ID plus phone or email |
 | Payment call inside the DB transaction holds inventory locks | Acceptable only for the mock adapter with a 3 s timeout. Redesign to reserve, pay, confirm before any real gateway (D-4) |
 | Order flow drifts from the stock count if a status event or cancel races | Optimistic locking on `SUB_ORDER.version`; stock restore happens in the same transaction as the cancel |
