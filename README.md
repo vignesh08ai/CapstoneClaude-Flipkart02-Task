@@ -8,7 +8,7 @@ Customer-facing e-commerce platform: catalogue and search, cart and checkout, or
 |---|---|
 | `requirements.md` | Functional and non-functional requirements |
 | `architecture.md` | High-level design: components, data model, flows |
-| `design-review.md` | Design review findings and agreed decisions (D-1 to D-35) |
+| `design-review.md` | Design review findings and agreed decisions (D-1 to D-45) |
 | `code-review.md` | Code review before the first pull request: findings, fixes and evidence |
 | `impl-plan.md` | Dependency-ordered task list (T01 to T44) and progress |
 | `verification-report.md` | Result of the last full verification run: test and coverage numbers, document checks, and where each requirement stands |
@@ -61,7 +61,7 @@ With a real PostgreSQL (for example `docker compose up -d`): `./mvnw spring-boot
 | `STOREFRONT_API_DOCS_ENABLED` | `false` | Publish `/v3/api-docs` and `/swagger-ui.html`. Off by default so production does not publish a map of the API |
 | `STOREFRONT_SESSION_SECURE_COOKIE` | `true` | Set `false` only for local development over plain HTTP |
 
-Rate limits are under `storefront.rate-limit.*` (new guest sessions per client address per minute, default 20).
+Rate limits are under `storefront.rate-limit.*` (new guest sessions per client address per minute, default 20), and the same section limits coupon attempts (default 10 a minute) and order placement attempts (default 10 a minute). The mock payment time limit is `storefront.payment.timeout` (default 3 s).
 The client address is read from `X-Forwarded-For`, but only when the request comes from a trusted proxy (loopback and
 private ranges); **never expose the backend directly to the internet**, always put the frontend or a load balancer in front.
 Each server keeps its own count, so with several instances the effective limit is multiplied.
@@ -91,6 +91,9 @@ npm run smoke           # after a build: starts the real app and checks redirect
 - Search results (`src/app/[locale]/search/`, task T13) are rendered on the server from `GET /api/v1/products`. Filters and sorting are a plain GET form; the address carries them: `q`, `category` (repeatable), `brand` (repeatable id), `minPrice` and `maxPrice` (whole rupees), `minRating` (1 to 4), `sort`, `page` (from 1). Unknown or invalid values are ignored. Each product title links to its page.
 - Product page (`src/app/[locale]/products/[id]/`, task T14) is rendered on the server from `GET /api/v1/products/{id}`: images, brand, seller, specifications, price with M.R.P. and % off, stock, and the return window ("Not returnable" for a 0-day window). Variants are plain links (`?variant=ID`), so choosing one works without JavaScript; an unknown variant shows the default. An id that is not a positive whole number, or that does not exist, gives the localised 404. **Add to cart** is a button that works in the browser (see the guest cart below); it is disabled, with the reason, for a sold-out variant. Pictures follow the chosen variant: each picture carries a `variantId` (`null` = shared), the page shows the variant's own and falls back to the shared ones (D-28). The tab title is the product name (D-29).
 - Cart page (`src/app/[locale]/cart/`, tasks T17 and T19) is rendered in the browser, not on the server, because the cart belongs to the visitor's session. It needs JavaScript. Lines are grouped by seller shipment; each line shows its price, the M.R.P. struck through (screen readers hear "M.R.P.") and "% off", quantity change, remove and stock-limit messages. Each shipment shows its delivery charge or "Free delivery"; a coupon box applies and removes a coupon with a plain reason for every refusal; the price details show M.R.P. total, discount, coupon, delivery and total to pay. All amounts come from the server in paise and go through `formatPaise`: the page never adds money itself (D-35). Client code is `src/lib/cart.ts` (`getCart`, `addToCart`, `setCartQuantity`, `removeCartItem`, `applyCoupon`, `removeCoupon`). The header's Cart link shows the number of items, the sum of quantities (`CartLink`, decision D-27): it is read in the browser, only for a visitor who has a session, and updated by every add, change and remove, so the pages stay shared and cached. The cart page's tab title is "Your cart" (D-29).
+- Home page (`src/app/[locale]/page.tsx`, decision D-44): links to the 7 categories and three sections of the same product cards as the search page: **Top rated**, **Biggest deals** (the 8 products with the highest percentage off among the 50 best rated, because the API has no discount sort) and **New arrivals**, from `GET /api/v1/products` (`sort=rating`, `sort=newest`, in stock only). It is rendered when a visitor asks, so `next build` never needs the backend; Next.js keeps each answer for 5 minutes (an empty answer is always asked again live), so prices and stock on the home cards can be 5 minutes old (the product page and the cart are live). If the backend cannot be reached the page still renders, with the categories and a plain message with a retry link.
+- Checkout (`src/app/[locale]/checkout/`, task T25, decision D-45) is rendered in the browser, like the cart. It shows the priced cart per seller shipment and the guest form (name, phone, email, address with a six-digit PIN code not starting with 0; no saved address book), three payment choices (UPI, card, cash on delivery) and **Place order**. Inline messages sit next to each wrong field. For card and UPI a clearly marked "demonstration payment result" menu picks the mock outcome (see the test tokens below); no card number or UPI id is ever asked for. One `Idempotency-Key` belongs to one attempt and is reused when the same attempt is retried, and a second click while an order is being placed does nothing. A changed price, short stock, a coupon that stopped qualifying, a failed payment, a network error and server-side field errors each have their own plain message in English and Hindi. The cart page has a "Proceed to checkout" link. Client code is `src/lib/orders.ts` (`placeOrder`, `getOrder`, `checkField`, `classifyFailure`).
+- Order confirmation (`src/app/[locale]/orders/[id]/confirmation/`): the order number, status, payment, delivery address, each shipment with its lines, return window ("Not returnable" for 0 days) and status history, and the price details. It reads `GET /api/v1/orders/{id}` in the browser with the visitor's own session: **another browser, or a number that does not exist, sees "We could not find this order"**.
 - Money: `formatPaise(129900)` gives `₹1,299`, with Indian digit grouping (`src/lib/money.ts`).
 - API calls: `apiGet` and `apiSend` in `src/lib/api.ts`. The browser calls `/api/*` on its own origin and the proxy in
   `src/proxy.ts` forwards it to the backend, so there is no CORS and the session cookie works.
@@ -191,6 +194,48 @@ The cart belongs to the guest session (decision D-17) and is removed with it. Ev
 - Exact stock is never returned (as for products); `maxQuantity` is the smaller of stock and 10. The cart does not reserve stock.
 - A fractional quantity such as 1.5 is rejected with 400, not rounded.
 - The cart expires with the session: 30 days after the last visit, removed by the nightly session cleanup.
+
+## Checkout and orders (tasks T20 to T25)
+
+An order is placed from the guest's cart and belongs to the guest session that placed it (decision D-17). Both calls need the
+session cookie (401 `SESSION_REQUIRED` otherwise); placing also needs `X-CSRF-Token` (403 `CSRF_INVALID`). Add `?lang=hi` to keep Hindi titles on the order.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/v1/orders` | Places the order. Needs the `Idempotency-Key` header (16 to 64 letters, digits, `-` or `_`) and the body below. `201` with the order the first time; `200` with the **same** order when the same key and the same request come again; `409 IDEMPOTENCY_KEY_REUSED` when the same key comes with a different request. Rate limited per client address (429 `RATE_LIMITED` with `Retry-After`) |
+| `GET /api/v1/orders/{id}` | One order of this session: delivery details, shipments with their lines and status history, totals. `404 ORDER_NOT_FOUND` for an unknown order **and** for another session's order, with the same body, so order numbers cannot be probed |
+
+Body of `POST /api/v1/orders`:
+
+```json
+{
+  "expectedTotalPaise": 293700,
+  "contact": { "name": "Asha Verma", "phone": "9876543210", "email": "asha@example.in" },
+  "address": { "line1": "12 MG Road", "line2": "Flat 4B", "landmark": "Near the post office", "city": "Pune", "state": "Maharashtra", "pin": "411001" },
+  "payment": { "method": "CARD", "token": "tok_success" }
+}
+```
+
+- `expectedTotalPaise` is the total the customer was shown. If the real total is different nothing is ordered: `409 PRICE_CHANGED` with `details.currentTotalPaise`.
+- Phone: ten digits starting with 6, 7, 8 or 9. PIN code: six digits, the first not 0. Email needs a dot in the domain. Text may not contain control characters. Every wrong field is named in `fieldErrors` by its path, for example `address.pin`, and its value is not echoed. `line2`, `landmark` and `token` are optional.
+- Order of work, all in **one transaction**: lock the cart; replay or refuse a repeated key; empty cart (422 `CART_EMPTY`); coupon check (422 `COUPON_*`, nothing changed); price check (409 `PRICE_CHANGED`); use up one coupon use with one conditional UPDATE; deduct stock. Then take the payment; write the order, one shipment per seller, the lines and the `PLACED` event; empty the cart. **Any failure leaves no order, the stock as it was and the coupon use unchanged.**
+- **Not enough stock:** `409 INSUFFICIENT_STOCK`. The message names every short item, `details.lines` lists each (`variantId`, `title`, `requested`, `available`, `action`), and the cart is adjusted: a line is lowered to what is left, or removed when nothing is left (D-39). Nothing is ordered or charged.
+- **Payment failed** (`402`): `PAYMENT_DECLINED`, `PAYMENT_INSUFFICIENT_FUNDS` or `PAYMENT_TIMEOUT`. The order is not placed and the customer is not charged; retry with the same key or choose another method.
+- An order number looks like `SF-7K3Q-9XM2-4TBD`: random, not sequential (D-36). Each line copies its price, M.R.P., coupon share and the category's **return window in days** (0 = not returnable) when the order is placed, so later changes never alter it (FR-5.2).
+- Delivery is Rs 40 per seller shipment, free from Rs 500 after discounts, exactly as in the cart: the order is priced by the same function (D-40).
+
+**Mock payment test tokens (D-38).** Payments are simulated. There is no card number, expiry, CVV or UPI id anywhere: a card or UPI payment carries a token that chooses the outcome, and a card number sent as a token is refused with 400. Cash on delivery takes no token (sending one is a 400) and is recorded as pending payment with no fee.
+
+| `payment.token` | Result |
+|---|---|
+| none, or `tok_success` | The payment succeeds (`payment.state` `CAPTURED`) |
+| `tok_declined` | `402 PAYMENT_DECLINED` |
+| `tok_insufficient_funds` | `402 PAYMENT_INSUFFICIENT_FUNDS` |
+| `tok_timeout` | `402 PAYMENT_TIMEOUT`, answered at once |
+| `tok_slow` | The gateway really answers after 4 s; the 3 s limit cuts it off: `402 PAYMENT_TIMEOUT` |
+| any other value | `402 PAYMENT_DECLINED` (an unknown token is never treated as good) |
+
+**Personal data.** Name, phone, email and address are never written to the logs. They are **not encrypted at rest yet** (D-42): they are plain database columns until the managed database's encrypted storage and the retention job exist (T35, T37), so NFR-8c is only partly met.
 
 ## Verification suite
 

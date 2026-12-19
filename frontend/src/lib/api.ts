@@ -5,6 +5,8 @@ export interface ApiErrorBody {
   correlationId?: string;
   timestamp?: string;
   fieldErrors?: { field: string; message: string }[];
+  /** Structured facts for a few business refusals, for example the stock left per cart line. */
+  details?: unknown;
 }
 
 /** The server answered with an error status. */
@@ -13,6 +15,7 @@ export class ApiError extends Error {
   readonly code: string;
   readonly correlationId?: string;
   readonly fieldErrors: { field: string; message: string }[];
+  readonly details?: unknown;
 
   constructor(status: number, body: ApiErrorBody) {
     super(body.message);
@@ -21,6 +24,7 @@ export class ApiError extends Error {
     this.code = body.code;
     this.correlationId = body.correlationId;
     this.fieldErrors = body.fieldErrors ?? [];
+    this.details = body.details;
   }
 }
 
@@ -79,6 +83,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Fetch cache mode. Server pages that show live stock and prices pass "no-store". */
   cache?: RequestCache;
+  /** Next.js data cache: keep a successful answer for this many seconds (the home page, decision D-44). Ignored by browsers. */
+  revalidate?: number;
   /** Overrides the base URL (used by tests). */
   base?: string;
 }
@@ -119,7 +125,8 @@ async function request<T>(call: Call): Promise<T> {
       credentials: "same-origin",
       signal: call.signal,
       cache: call.cache,
-    });
+      ...(call.revalidate === undefined ? {} : { next: { revalidate: call.revalidate } }),
+    } as RequestInit);
   } catch (e) {
     throw new NetworkError(e);
   }

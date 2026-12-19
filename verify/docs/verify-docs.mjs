@@ -725,6 +725,7 @@ const pkg = JSON.parse(read("frontend/package.json"));
   const products = read("backend/src/main/java/com/storefront/catalogue/ProductController.java");
   const session = read("backend/src/main/java/com/storefront/session/SessionController.java");
   const cart = read("backend/src/main/java/com/storefront/cart/CartController.java");
+  const orders = read("backend/src/main/java/com/storefront/order/OrderController.java");
   const expected = [
     ["GET /api/v1/products", products, /@RequestMapping\("\/api\/v1\/products"\)[\s\S]*@GetMapping\s*\n/],
     ["GET /api/v1/products/{id}", products, /@GetMapping\("\/\{id\}"\)/],
@@ -738,6 +739,8 @@ const pkg = JSON.parse(read("frontend/package.json"));
     ["POST /api/v1/cart/coupon", cart, /@PostMapping\("\/coupon"\)/],
     ["DELETE /api/v1/cart/coupon", cart, /@DeleteMapping\("\/coupon"\)/],
     ["DELETE /api/v1/cart", cart, /@DeleteMapping\s*\n/],
+    ["POST /api/v1/orders", orders, /@RequestMapping\("\/api\/v1\/orders"\)[\s\S]*@PostMapping\s*\n/],
+    ["GET /api/v1/orders/{id}", orders, /@GetMapping\("\/\{orderId\}"\)/],
   ];
   const readme = read("README.md");
   for (const [route, src, re] of expected) {
@@ -749,7 +752,7 @@ const pkg = JSON.parse(read("frontend/package.json"));
   }
   const claimed = unique([...readme.matchAll(/`(?:GET|POST|DELETE|PUT|PATCH) (\/api\/[^`?\s]+)/g)].map((m) => m[1]));
   // A documented address is served when it is a controller's base path, or its base path plus a mapping written on a method.
-  const served = (c) => [products, session, cart].some((src) => {
+  const served = (c) => [products, session, cart, orders].some((src) => {
     const base = src.match(/@RequestMapping\("([^"]+)"\)/)?.[1];
     if (!base) return false;
     const rel = c.startsWith(base) ? c.slice(base.length) : undefined;

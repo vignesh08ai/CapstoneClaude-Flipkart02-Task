@@ -179,6 +179,21 @@ const open = async (locale: "en" | "hi" = "en") => {
 };
 
 describe("CartView", () => {
+  it("links to the checkout from a cart with items, in both languages, and not from an empty cart", async () => {
+    fakeBackend([line()]);
+    const { unmount } = await open();
+    expect(screen.getByRole("link", { name: "Proceed to checkout" })).toHaveAttribute("href", "/en/checkout");
+    unmount();
+    fakeBackend([line()]);
+    const hindi = await open("hi");
+    expect(screen.getByRole("link", { name: "चेकआउट पर जाएँ" })).toHaveAttribute("href", "/hi/checkout");
+    hindi.unmount();
+    vi.restoreAllMocks();
+    fakeBackend([]);
+    await open();
+    expect(screen.queryByRole("link", { name: "Proceed to checkout" })).not.toBeInTheDocument();
+  });
+
   it("shows a loading message first, then the lines with catalogue price and quantity times price", async () => {
     fakeBackend([line()]);
     renderWithIntl(<CartView />);

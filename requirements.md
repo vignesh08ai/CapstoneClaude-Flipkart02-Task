@@ -43,10 +43,10 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 
 ### 2.3 Checkout
 
-- **FR-3.1** Guests enter name, phone, email and delivery address, with PIN code validation. There is no saved address book.
+- **FR-3.1** Guests enter name, phone, email and delivery address, with PIN code validation (six digits, the first not 0). There is no saved address book.
 - **FR-3.2** Users can pick a payment option: UPI, Card or Cash on Delivery (all mocked).
 - **FR-3.3** Placing an order deducts inventory **atomically**; concurrent orders must never oversell stock.
-- **FR-3.4** If stock is insufficient at placement, the order is rejected with a clear message and the cart is adjusted.
+- **FR-3.4** If stock is insufficient at placement, the order is rejected with a clear message and the cart is adjusted: each short line is lowered to the stock that is left, or removed when none is left.
 - **FR-3.5** Mock payment failure leaves the order unplaced and inventory unchanged; the user can retry or choose another method.
 - **FR-3.6** Order placement is idempotent (double-click / retry does not create duplicate orders).
 - **FR-3.7** An order confirmation with an order ID is shown on success.

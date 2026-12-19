@@ -44,7 +44,7 @@ describe("apiGet", () => {
   });
 
   it("asks for JSON and passes the abort signal", async () => {
-    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, {}));
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse(200, {}));
     const controller = new AbortController();
     await apiGet("/x", undefined, { base: "", signal: controller.signal });
     const init = spy.mock.calls[0][1];
@@ -85,5 +85,21 @@ describe("apiGet", () => {
     const error = await apiGet("/x", undefined, { base: "" }).catch((e) => e);
     expect(error).toBeInstanceOf(NetworkError);
     expect(error).not.toBeInstanceOf(ApiError);
+  });
+
+  it("keeps the structured details of a refusal (for example the stock left per line)", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse(409, { code: "INSUFFICIENT_STOCK", message: "x", details: { lines: [{ variantId: 1 }], cartAdjusted: true } }),
+    );
+    const error = (await apiGet("/x", undefined, { base: "" }).catch((e) => e)) as ApiError;
+    expect(error.details).toEqual({ lines: [{ variantId: 1 }], cartAdjusted: true });
+  });
+
+  it("asks Next.js to keep an answer for a while only when told to", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse(200, {}));
+    await apiGet("/x", undefined, { base: "", revalidate: 300 });
+    await apiGet("/x", undefined, { base: "" });
+    expect((spy.mock.calls[0][1] as { next?: unknown }).next).toEqual({ revalidate: 300 });
+    expect(spy.mock.calls[1][1]).not.toHaveProperty("next");
   });
 });

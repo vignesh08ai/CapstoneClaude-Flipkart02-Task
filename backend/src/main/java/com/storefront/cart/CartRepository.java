@@ -20,7 +20,7 @@ class CartRepository {
 	/** One cart line as stored, with its seller, before pricing. */
 	record Row(long variantId, long productId, String title, String sku, String size, String colour, String imageUrl,
 			String imageAlt, long unitPricePaise, long mrpPaise, int quantity, long sellerId, String sellerName,
-			int maxQuantity, StockIssue stockIssue) {
+			int maxQuantity, StockIssue stockIssue, int availableStock, int returnWindowDays) {
 	}
 
 	private final JdbcClient jdbc;
@@ -34,11 +34,13 @@ class CartRepository {
 				SELECT ci.variant_id, p.id AS product_id, COALESCE(t.title, p.title) AS title,
 				       v.sku, v.size, v.colour, v.price_paise, v.mrp_paise, ci.quantity,
 				       COALESCE(i.available, 0) AS available,
-				       img.url AS image_url, img.alt AS image_alt, p.seller_id, s.name AS seller_name
+				       img.url AS image_url, img.alt AS image_alt, p.seller_id, s.name AS seller_name,
+				       cat.return_window_days
 				FROM cart_item ci
 				JOIN variant v ON v.id = ci.variant_id
 				JOIN product p ON p.id = v.product_id
 				JOIN seller s ON s.id = p.seller_id
+				JOIN category cat ON cat.id = p.category_id
 				LEFT JOIN inventory i ON i.variant_id = v.id
 				LEFT JOIN product_translation t ON t.product_id = p.id AND t.locale = :lang
 				LEFT JOIN LATERAL (
@@ -60,9 +62,32 @@ class CartRepository {
 				return new Row(rs.getLong("variant_id"), rs.getLong("product_id"), rs.getString("title"),
 						rs.getString("sku"), rs.getString("size"), rs.getString("colour"), rs.getString("image_url"),
 						rs.getString("image_alt"), price, rs.getLong("mrp_paise"), quantity, rs.getLong("seller_id"),
-						rs.getString("seller_name"), Math.min(available, maxPerLine), issue);
+						rs.getString("seller_name"), Math.min(available, maxPerLine), issue, available,
+						rs.getInt("return_window_days"));
 			})
 			.list();
+	}
+
+	/** Locks the session's cart row until the transaction ends, so two placements from one cart queue up. Returns false when there is no cart. */
+	boolean lockCart(UUID sessionId) {
+		return !jdbc.sql("SELECT 1 FROM cart WHERE session_id = :sid FOR UPDATE")
+			.param("sid", sessionId)
+			.query(Integer.class)
+			.list()
+			.isEmpty();
+	}
+
+	/** Lowers a line to the stock that is left (never raises it), or removes it when nothing is left (FR-3.4). */
+	void fitLineToStock(UUID sessionId, long variantId, int available) {
+		if (available <= 0) {
+			removeLine(sessionId, variantId);
+			return;
+		}
+		jdbc.sql("UPDATE cart_item SET quantity = LEAST(quantity, :avail), updated_at = now() WHERE session_id = :sid AND variant_id = :vid")
+			.param("avail", available)
+			.param("sid", sessionId)
+			.param("vid", variantId)
+			.update();
 	}
 
 	void ensureCart(UUID sessionId) {

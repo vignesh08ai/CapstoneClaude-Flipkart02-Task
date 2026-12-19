@@ -14,6 +14,9 @@ import SearchPage from "./[locale]/search/page";
 import type { RawParams } from "@/lib/catalogue";
 
 const setRequestLocale = vi.hoisted(() => vi.fn());
+const connection = vi.hoisted(() => vi.fn(async () => undefined));
+// `connection()` only works inside a real Next.js request; here it is a stand-in that records the call.
+vi.mock("next/server", () => ({ connection }));
 vi.mock("next-intl/server", async () => {
   const { messages } = await import("@/test/render");
   return {
@@ -31,7 +34,10 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }));
 
 // Pages are checked in English and Hindi (NFR-7), and for accessibility (NFR-5).
-beforeEach(() => setRequestLocale.mockClear());
+beforeEach(() => {
+  setRequestLocale.mockClear();
+  connection.mockClear();
+});
 
 // The pages read their parameters with React's use(), which waits for a promise. That needs a Suspense
 // boundary, and React requires act() to be awaited when something suspends inside it.
@@ -46,18 +52,42 @@ async function renderPage(ui: React.ReactElement, locale: AppLocale = "en") {
 const params = (locale: string) => Promise.resolve({ locale });
 
 describe("home page", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const answer = (items: unknown[]) => new Response(JSON.stringify({ items, page: 0, size: 50, totalItems: items.length, totalPages: 1, facets: {} }), { status: 200 });
+  const product = (id: number, title: string, discountPercent = 35) => ({
+    id, title, brand: "Kiraya", categorySlug: "fashion", imageUrl: "https://placehold.co/600x600/png?text=K", pricePaise: 129900,
+    maxPricePaise: 129900, mrpPaise: 199900, discountPercent, avgRating: 4.2, ratingCount: 10, inStock: true, returnable: true,
+  });
+  /** The page is an async server component: call it, then render what it returns. */
+  async function renderHome(locale: AppLocale = "en") {
+    const page = await HomePage({ params: params(locale) });
+    return renderWithIntl(page, locale);
+  }
+
   it.each([
-    ["en", "Welcome to Storefront"],
-    ["hi", "Storefront में आपका स्वागत है"],
-  ] as const)("shows its heading in %s and tells Next which language to render", async (locale, heading) => {
-    await renderPage(<HomePage params={params(locale)} />, locale);
+    ["en", "Welcome to Storefront", "Top Kurta"],
+    ["hi", "Storefront में आपका स्वागत है", "हिन्दी कुर्ता"],
+  ] as const)("shows its heading and real products in %s and tells Next which language to render", async (locale, heading, title) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => answer([product(1, title)]));
+    await renderHome(locale);
 
     expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: title }).length).toBeGreaterThan(0);
     expect(setRequestLocale).toHaveBeenCalledWith(locale);
+    expect(connection).toHaveBeenCalled();
+  });
+
+  it("still renders, with the categories and a plain message, when the backend is down (the build and the page never need it)", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
+    await renderHome();
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Fashion" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("We could not load products right now");
   });
 
   it("has exactly one h1 and no accessibility violations", async () => {
-    const { container } = await renderPage(<HomePage params={params("en")} />);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => answer([product(1, "Top Kurta"), product(2, "Second Kurta", 10)]));
+    const { container } = await renderHome();
     await screen.findByRole("heading", { level: 1 });
 
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);

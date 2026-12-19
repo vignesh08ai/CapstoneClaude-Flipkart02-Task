@@ -333,6 +333,13 @@ export default function CartView() {
           </section>
 
           <PriceDetails cart={state.cart} locale={locale} />
+
+          {/* A plain link: it works without JavaScript and the checkout page reads the cart again itself (T25). */}
+          <p>
+            <Link href="/checkout" className="place-order">
+              {t("checkout")}
+            </Link>
+          </p>
         </>
       ) : null}
     </section>
