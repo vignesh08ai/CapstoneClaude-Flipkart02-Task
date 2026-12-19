@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.storefront.testsupport.IntegrationTest;
 
+/** One error format, correlation ids and idempotency keys (NFR-9, FR-3.6). */
 @IntegrationTest
 class ApiConventionsIT {
 

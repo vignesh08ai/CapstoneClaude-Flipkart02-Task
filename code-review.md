@@ -48,7 +48,7 @@ Besides the automated tests, the real backend and the real frontend were run tog
 - Cookie through the frontend proxy: set with `HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`; ending a session without the CSRF token gives 403, with it 204; the stale cookie is then cleared.
 - Bad catalogue data stops startup with this message (the files were saved with a byte-order mark):
 
-```
+```text
 Catalogue import failed with 3 problems:
   - products.tsv line 3: column 'category': unknown category 'toys' (known: beauty-personal-care, books, ...)
   - products.tsv line 3: column 'rating': must be a number between 0 and 5 but was 'four'
@@ -83,9 +83,25 @@ were checked byte for byte against copies) and the full checks were run again an
   in memory per server, so with several servers the real limit is higher.
 - **Client address trust:** the limit reads `X-Forwarded-For` from private-range proxies. If the backend were ever reachable
   directly from the internet, a client could forge it.
-- **Maven dependencies are scanned only by Dependabot** (which needs security alerts switched on in the repository
-  settings) and by the one-off OSV check; there is no Maven vulnerability step in CI.
+- **Maven dependencies** are checked against the OSV vulnerability database by the verification suite (`verify/`) and by
+  a CI job that has not run yet. Dependabot also needs security alerts switched on in the repository settings.
 - **Search scale:** keyword matching on descriptions has no index. Measured p95 is 114 ms on 504 products; revisit at a
   much larger catalogue.
 - Still outstanding from earlier: Hindi text review, legal review of the retention periods, an AWS account, pricing and
   coupons (on hold), and the cart, checkout and order tasks.
+
+## 6. Second round: what the verification suite found
+
+After this review, the verification suite was built (`verify/`, decision D-21). Running it found more problems. All are fixed.
+
+| # | Where | Finding | Fix |
+|---|---|---|---|
+| V1 | API errors | A value of the wrong type (for example `page=abc`) produced a message naming Java classes, such as "Failed to convert value of type 'java.lang.String[]' to required type 'java.util.List'". Found by the hostile-input test | Plain messages ("must be a whole number"); a test now forbids Java names in any error |
+| V2 | Money formatting | `formatPaise` printed the wrong last digit (one paisa out) above about ten trillion rupees, because it divided in floating point. Found by property tests | Formats from exact whole-number parts |
+| V3 | Documents | Statements that were no longer true: pricing and return rules called "undefined"; search called full-text; task T03 depending on a Docker task it never needed; Redis still in Docker Compose, in task T02 and in the search diagram; the error body documented with a field that does not exist; NFR-8a to 8d missing from the architecture's table | Corrected. Each one is now a permanent check |
+| V4 | Documents | 36 Markdown formatting problems (blank lines around headings, lists and code blocks, unlabelled code blocks) and a README table row sitting outside its table | Fixed; Markdown style is now checked |
+| V5 | Tooling | A configuration file began with an invisible byte-order mark, written by PowerShell's `Set-Content -Encoding utf8` | Removed. Every tracked file is now checked for damaged text, and no other file was affected |
+
+Several of my own checks were wrong at first and were corrected before being trusted: a coverage table that hid fully
+covered files, a spelling test that never actually ran, and a test helper that waited forever. The document checks were
+then tested by damaging a copy of the documents in 38 ways; each was noticed by the right check.

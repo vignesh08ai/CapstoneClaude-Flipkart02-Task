@@ -17,7 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.storefront.testsupport.IntegrationTest;
 
-/** The remaining branches of the global error handler (code review F11 and F12 and the coverage gaps). */
+/** The remaining branches of the global error handler (NFR-9; code review F11 and F12 and the coverage gaps). */
 @IntegrationTest
 class ErrorHandlingIT {
 

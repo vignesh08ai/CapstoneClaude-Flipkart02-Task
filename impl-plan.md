@@ -42,9 +42,9 @@ and T35 (hosting) remain.
 | ID | Task | Pri | Size | Depends on | Reqs |
 |---|---|---|---|---|---|
 | T01 | Repository layout (backend, frontend, infra), build tooling, CI pipeline running build and tests | P0 | M | none | none |
-| T02 | Local environment: Docker Compose with PostgreSQL and Redis | P0 | S | T01 | none |
-| T03 | Database migration framework (Flyway), backward-compatible migration rule, ShedLock table | P0 | S | T02 | NFR-3 |
-| T04 | API conventions: OpenAPI spec, error format (`code`, `message`, `field`), correlation IDs, request validation, idempotency-key filter | P0 | M | T01 | NFR-9, FR-3.6 |
+| T02 | Local environment: Docker Compose with PostgreSQL (Redis is not used in the first release, D-17) | P0 | S | T01 | none |
+| T03 | Database migration framework (Flyway), backward-compatible migration rule, ShedLock table. Needs no Docker: tests run on an embedded PostgreSQL | P0 | S | T01 | NFR-3 |
+| T04 | API conventions: OpenAPI spec, error format (`code`, `message`, `correlationId`, optional `fieldErrors`), correlation IDs, request validation, idempotency-key filter | P0 | M | T01 | NFR-9, FR-3.6 |
 | T05 | Observability baseline: structured logs without PII, health endpoints, metrics | P1 | S | T01 | NFR-3, NFR-8 |
 | T06 | Frontend skeleton: Next.js, i18n (en, hi), `en-IN` money formatting, a11y lint and axe tests in CI, responsive layout shell | P0 | M | T01 | NFR-5, 6, 7 |
 
@@ -60,9 +60,9 @@ and T35 (hosting) remain.
 | ID | Task | Pri | Size | Depends on | Reqs |
 |---|---|---|---|---|---|
 | T09 | Catalogue schema: category, brand, seller, product, variant, inventory, `PRODUCT_TRANSLATION`; seed script (about 500 products, 7 categories, 5+ sellers, ratings, placeholder images, machine-translated Hindi) and CSV import | P0 | L | T03 | FR-1.x |
-| T10 | Search and filter API: keyword, category, price, brand, rating, sort, pagination, empty state; `pg_trgm` substring matching (D-15) | P0 | L | T09, T04 | FR-1.1 to 1.3 |
+| T10 | Search and filter API: keyword, category, price, brand, rating, sort, pagination, empty state; `pg_trgm` substring matching (D-15) | P0 | L | T09, T04 | FR-1.1 to 1.3, NFR-1 |
 | T11 | Product detail API: images, price, stock, variants, specs, seller; variant-specific price and stock | P0 | M | T09, T04 | FR-1.4 to 1.6 |
-| T12 | Redis cache for hot catalogue queries (short TTL) | P2 | S | T10, T02 | NFR-1 |
+| T12 | Optional: Redis cache for hot catalogue queries (short TTL). Adds Redis to Docker Compose and hosting only if load tests show a need | P2 | S | T10 | NFR-1 |
 | T13 | Frontend: search box, filter panel, results list, empty state | P0 | L | T10, T06 | FR-1.1 to 1.3 |
 | T14 | Frontend: product detail page, variant selector, stock state | P0 | M | T11, T06 | FR-1.4 to 1.6 |
 
@@ -147,6 +147,7 @@ Everything else can run beside this chain:
 | G. Frontend foundation | T06 | T01 done |
 
 Suggested milestones:
+
 1. **M1 Browse:** T01 to T04, T06, T09 to T11, T13, T14.
 2. **M2 Buy:** T07, T15 to T25 (T16 and T18 removed).
 3. **M3 Track:** T26 to T30.

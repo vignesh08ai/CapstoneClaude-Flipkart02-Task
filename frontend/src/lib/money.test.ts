@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatPaise } from "./money";
 
+// NFR-7: amounts are shown in rupees with Indian digit grouping.
 describe("formatPaise", () => {
   it("shows whole rupees without decimals", () => {
     expect(formatPaise(129900)).toBe("₹1,299");

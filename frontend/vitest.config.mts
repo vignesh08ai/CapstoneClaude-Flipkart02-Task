@@ -25,7 +25,8 @@ export default defineConfig({
         "**/i18n/request.ts",
       ],
       // skipFull: false lists every file, including fully covered ones, so nothing is hidden from the table.
-      reporter: [["text", { skipFull: false }], "html"],
+      // json-summary feeds the verification report (verify/run-all.mjs)
+      reporter: [["text", { skipFull: false }], "html", "json-summary"],
       // Raise these as coverage improves; never lower them to make a build pass.
       thresholds: { lines: 97, functions: 95, branches: 92, statements: 97 },
     },

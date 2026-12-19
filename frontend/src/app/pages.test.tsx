@@ -18,6 +18,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
 }));
 
+// Pages are checked in English and Hindi (NFR-7), and for accessibility (NFR-5).
 beforeEach(() => setRequestLocale.mockClear());
 
 // The pages read their parameters with React's use(), which waits for a promise. That needs a Suspense

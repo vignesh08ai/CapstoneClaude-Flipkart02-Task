@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.storefront.testsupport.IntegrationTest;
 
+/** Database migrations apply cleanly on a real PostgreSQL, which safe rolling deploys depend on (NFR-3). */
 @IntegrationTest
 class MigrationIT {
 

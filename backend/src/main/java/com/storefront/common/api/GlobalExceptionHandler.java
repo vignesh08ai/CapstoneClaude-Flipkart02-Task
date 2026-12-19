@@ -12,6 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -71,9 +72,32 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		List<ApiError.FieldViolation> fields = ex.getBindingResult()
 			.getFieldErrors()
 			.stream()
-			.map(e -> new ApiError.FieldViolation(e.getField(), e.getDefaultMessage()))
+			.map(e -> new ApiError.FieldViolation(e.getField(), messageFor(e, ex)))
 			.toList();
 		return validationFailed(fields, headers, status);
+	}
+
+	/**
+	 * The text for one invalid field. A value that could not be converted (for example "abc" for a page
+	 * number) would otherwise produce Spring's message, which names Java classes such as
+	 * {@code java.util.List}. Clients get a plain description instead; the Java detail stays out of the response.
+	 */
+	private static String messageFor(FieldError error, MethodArgumentNotValidException ex) {
+		if (!error.isBindingFailure()) {
+			return error.getDefaultMessage();
+		}
+		Class<?> type = ex.getBindingResult().getFieldType(error.getField());
+		if (type == null) {
+			return "has an invalid value";
+		}
+		if (Number.class.isAssignableFrom(type) || type.isPrimitive() && type != boolean.class) {
+			boolean whole = Integer.class.equals(type) || Long.class.equals(type) || Short.class.equals(type) || type == int.class || type == long.class;
+			return whole ? "must be a whole number" : "must be a number";
+		}
+		if (Boolean.class.equals(type) || type == boolean.class) {
+			return "must be true or false";
+		}
+		return "has an invalid value";
 	}
 
 	/** Constraint annotations directly on controller parameters, for example {@code @Pattern String lang}. */

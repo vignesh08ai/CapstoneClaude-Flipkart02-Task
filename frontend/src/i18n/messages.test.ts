@@ -21,6 +21,7 @@ const hindi = flatten(hi);
 /** ICU placeholders like {q} and {year}. */
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
+// NFR-7: the English and Hindi interface text must stay in step.
 describe("translations", () => {
   it("Hindi has exactly the same keys as English", () => {
     expect(Object.keys(hindi).sort()).toEqual(Object.keys(english).sort());

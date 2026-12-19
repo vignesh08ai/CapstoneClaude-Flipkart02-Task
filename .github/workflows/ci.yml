@@ -30,6 +30,43 @@ jobs:
           path: backend/target/site/jacoco
           if-no-files-found: ignore
 
+  # Checks the documents like code, and the Java libraries for known vulnerabilities. See verify/ and README.md.
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: verify
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: verify/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - name: No damaged text (encoding) anywhere in the repository
+        run: node docs/check-encoding.mjs
+      - name: Documents are consistent with each other and with the code
+        run: node docs/verify-docs.mjs
+      - name: Every diagram is valid
+        run: node docs/check-diagrams.mjs
+      - name: Markdown style
+        run: npx markdownlint-cli2
+      - name: Spelling
+        run: node node_modules/cspell/bin.mjs --no-progress --config cspell.json "../*.md" "../backend/docs/*.md"
+      - name: The document checks can still fail (self-test)
+        run: node docs/selftest.mjs
+      # Sends only the public names and versions of the libraries to osv.dev.
+      - name: Known vulnerabilities in the Java libraries
+        run: node deps/osv-maven.mjs
+      - name: Known vulnerabilities in this tooling
+        run: npm audit --audit-level=moderate
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

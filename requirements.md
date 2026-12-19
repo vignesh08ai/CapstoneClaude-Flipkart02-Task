@@ -19,6 +19,7 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 ## 2. Functional Requirements
 
 ### 2.1 Product Catalogue, Search & Filtering
+
 - **FR-1.1** Users can search products by keyword.
 - **FR-1.2** Results can be filtered by category, price range (₹), brand and customer rating; filters can be combined and cleared.
 - **FR-1.3** Results show an empty-state message when nothing matches.
@@ -27,6 +28,7 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 - **FR-1.6** Out-of-stock variants are clearly marked and cannot be added to cart.
 
 ### 2.2 Cart
+
 - **FR-2.1** Guests can add items, change quantities and remove items.
 - **FR-2.2** The cart shows real-time subtotal, discounts and estimated delivery charges, recalculated on every change.
 - **FR-2.3** The cart is stored on the server against the guest session, so it survives page reloads and browser restarts. It is removed after 30 days without a visit. Clearing cookies or switching device starts an empty cart.
@@ -39,6 +41,7 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 - **FR-2.10 COD.** Cash on Delivery has no extra fee and no order-value limit.
 
 ### 2.3 Checkout
+
 - **FR-3.1** Guests enter name, phone, email and delivery address, with PIN code validation. There is no saved address book.
 - **FR-3.2** Users can pick a payment option: UPI, Card or Cash on Delivery (all mocked).
 - **FR-3.3** Placing an order deducts inventory **atomically**; concurrent orders must never oversell stock.
@@ -48,12 +51,14 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 - **FR-3.7** An order confirmation with an order ID is shown on success.
 
 ### 2.4 Order Tracking & Lifecycle
+
 - **FR-4.1** The orders placed from the current browser are listed under "My orders" (this is the order history; it is tied to the guest session). From any device, a guest can also look up one order using its order ID plus the phone number or email used at checkout. **Assumption:** "My orders" shows only orders from this browser session; confirm this is acceptable for the user story's "order history".
 - **FR-4.2** At checkout the cart is split into one shipment (sub-order) per seller. Each shipment shows its own status timeline: Placed → Packed → Shipped → Out for Delivery → Delivered, with timestamps. The order shows an overall status derived from its shipments (e.g. "Partially delivered").
 - **FR-4.3** Shipment status changes only move forward through the allowed transitions (plus Cancelled and Delivery Failed branches); invalid transitions are rejected. A cancel and a status update arriving together cannot both succeed.
 - **FR-4.4** Status updates are applied through an internal API/simulated events and appear in the UI within 30 seconds (poll/refresh).
 
 ### 2.5 Cancellations & Returns
+
 - **FR-5.1** Users can cancel a shipment that has not yet shipped (Placed or Packed); inventory is restored on cancellation.
 - **FR-5.2** Users can request a return/refund per item (order line, with quantity) for a delivered shipment within the return window configured for the item's category. The window in force at order placement applies, even if configuration changes later.
 - **FR-5.3** Requests outside the window are refused with the reason and window shown. Items with a window of 0 days show "Not returnable" on the product page and in the order.
@@ -79,6 +84,7 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 | NFR-9 | Usability | Clear error messages and loading states for all flows |
 
 ## 4. Out of Scope
+
 - Seller/admin back office and catalogue management
 - Native mobile apps
 - Real payment gateway and real logistics integration
@@ -87,6 +93,7 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 - Automatic cart-level offers, payment-method offers, COD fees or limits, and delivery rates by PIN code or weight
 
 ## 5. Assumptions and Open Items
+
 - Scale is **confirmed** as 100 concurrent users.
 - Security requirements were **expanded on the owner's request** (NFR-8 to NFR-8d). The retention period is set below.
 - **Return windows (decided, adopted recommended defaults).** Days counted from delivery. 0 means the item cannot be returned, only cancelled before shipping.

@@ -26,6 +26,7 @@ beforeEach(() => {
   location.search = "";
 });
 
+// The page frame is checked for accessibility (NFR-5) in both languages (NFR-7).
 const LOCALES: AppLocale[] = ["en", "hi"];
 
 describe("LanguageSwitcher", () => {

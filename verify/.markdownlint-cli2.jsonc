@@ -1,0 +1,12 @@
+{
+  // Markdown style rules for the project documents.
+  "config": {
+    "default": true,
+    // Tables and prose in these documents are written on long lines on purpose.
+    "MD013": false,
+    // Wants table separator rows written "| --- |" instead of "|---|". Purely cosmetic: both render the same.
+    "MD060": false
+  },
+  "globs": ["../*.md", "../backend/docs/*.md"],
+  "ignores": ["../**/node_modules/**"]
+}

@@ -8,9 +8,10 @@ Customer-facing e-commerce platform: catalogue and search, cart and checkout, or
 |---|---|
 | `requirements.md` | Functional and non-functional requirements |
 | `architecture.md` | High-level design: components, data model, flows |
-| `design-review.md` | Design review findings and agreed decisions (D-1 to D-20) |
+| `design-review.md` | Design review findings and agreed decisions (D-1 to D-21) |
 | `code-review.md` | Code review before the first pull request: findings, fixes and evidence |
 | `impl-plan.md` | Dependency-ordered task list (T01 to T44) and progress |
+| `verification-report.md` | Result of the last full verification run: test and coverage numbers, document checks, and where each requirement stands |
 
 ## Layout
 
@@ -18,7 +19,8 @@ Customer-facing e-commerce platform: catalogue and search, cart and checkout, or
 |---|---|
 | `backend/` | Spring Boot 4 / Java 21 modular monolith (Maven) |
 | `frontend/` | Next.js 16 / React 19 / TypeScript web app, English and Hindi (npm) |
-| `docker-compose.yml` | Local PostgreSQL (Redis is optional and not used yet; tests need neither) |
+| `verify/` | The verification suite: runs every test and quality check, and checks the documents |
+| `docker-compose.yml` | Local PostgreSQL for running the app by hand (the tests need no Docker) |
 | `.github/workflows/ci.yml` | CI: backend and frontend jobs, with coverage gates and a dependency vulnerability check |
 | `.github/dependabot.yml` | Weekly dependency update pull requests for Maven, npm and GitHub Actions |
 
@@ -26,7 +28,7 @@ Customer-facing e-commerce platform: catalogue and search, cart and checkout, or
 
 Requires Java 21. No Maven or Docker needed to build and test; the wrapper downloads Maven.
 
-```
+```bash
 cd backend
 ./mvnw verify          # Windows: mvnw.cmd verify
 ```
@@ -40,11 +42,11 @@ Integration tests (`*IT`) start a real PostgreSQL inside the test JVM, so they r
 To try the application without Docker or any database install, run it on a throwaway embedded PostgreSQL
 (data is lost when it stops):
 
-```
+```bash
 STOREFRONT_SEED_ENABLED=true ./mvnw spring-boot:test-run     # Windows PowerShell: $env:STOREFRONT_SEED_ENABLED="true"; ./mvnw.cmd spring-boot:test-run
 ```
 
-Then start the frontend (`npm run dev` in `frontend/`) and open http://localhost:3000. Over plain HTTP some browsers
+Then start the frontend (`npm run dev` in `frontend/`) and open <http://localhost:3000>. Over plain HTTP some browsers
 refuse `Secure` cookies; if the session does not stick, also set `STOREFRONT_SESSION_SECURE_COOKIE=false` for the backend.
 
 With a real PostgreSQL (for example `docker compose up -d`): `./mvnw spring-boot:run`.
@@ -70,7 +72,7 @@ Always available: `/actuator/health` (and `/actuator/health/liveness`, `/readine
 
 Requires Node 22 or newer.
 
-```
+```bash
 cd frontend
 npm ci
 npm run dev             # http://localhost:3000 (redirects to /en)
@@ -141,6 +143,33 @@ There are no accounts (decision D-17). A visitor gets a session when they first 
 - In the frontend use `sendWithSession(...)` from `src/lib/session.ts`. It starts the session on demand, sends the CSRF
   token, and retries once if the session has expired. It refuses to run during server rendering, because its cached token
   would be shared between visitors.
+
+## Verification suite
+
+One command runs everything: the backend and frontend tests, the coverage gates, the end-to-end smoke test, the
+dependency vulnerability checks, and a set of checks on the documents themselves.
+
+```bash
+cd verify
+npm install                      # once
+node run-all.mjs                 # everything; takes a few minutes
+node run-all.mjs --publish       # the same, and copy the report to verification-report.md
+node run-all.mjs --only=docs     # only the document checks (seconds); other groups: backend, frontend, deps
+```
+
+The document checks treat the documents like code (`verify/docs/`):
+
+- **Structure:** one title, the expected sections, well-formed tables, balanced code blocks, no leftover placeholders.
+- **References:** every task, decision, requirement, file and link a document mentions really exists.
+- **Consistency:** the plan really is in dependency order (no cycles, nothing depends on a removed task, the critical path is a real chain), and no text contradicts a later decision.
+- **Traceability:** every requirement is listed by a task and addressed in the architecture.
+- **Facts:** numbers and claims agree with the code and configuration: return windows against the database, seed counts, coverage limits, session lifetime, rate limit, endpoints, environment variables, npm commands, the error body.
+- **Diagrams** are parsed with Mermaid's own grammar, **Markdown style** and **spelling** are linted, and every tracked file is checked for damaged text (invalid UTF-8, garbled Hindi or arrows).
+
+`node docs/selftest.mjs` proves these checks can fail: it damages a copy of the documents in about 40 ways and
+confirms the right check notices each one. Requirements for features that are not built yet have no tests, and
+the report says so instead of hiding it. The Maven vulnerability check sends only the public names and versions of
+the libraries to osv.dev.
 
 ## Conventions (task T04)
 

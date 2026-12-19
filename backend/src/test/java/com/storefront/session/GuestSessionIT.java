@@ -36,7 +36,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.storefront.testsupport.IntegrationTest;
 
-/** T07: guest session, cookie security and CSRF protection. */
+/** T07: guest session, cookie security and CSRF protection (NFR-8a); the session is what keeps a cart between visits (FR-2.3). */
 @IntegrationTest
 class GuestSessionIT {
 

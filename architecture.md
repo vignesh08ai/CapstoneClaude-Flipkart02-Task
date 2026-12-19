@@ -7,6 +7,7 @@ Based on `requirements.md`. Covers catalogue/search, cart/checkout, order tracki
 **A modular monolith (single deployable backend) with a relational database, a separate React web frontend, and a simulated payment/fulfilment adapter layer.**
 
 Why, given the requirements:
+
 - **Scale is small (100 concurrent users).** Microservices would add network hops, distributed transactions and operational cost with no benefit.
 - **Atomic inventory deduction (FR-3.3, NFR-2)** is easiest and safest as a single ACID transaction in one database. Splitting inventory and orders across services would force sagas.
 - **99.9% availability (NFR-3)** is met with two stateless app instances behind a load balancer plus a managed database with failover.
@@ -19,7 +20,7 @@ Why, given the requirements:
 | Frontend | React + TypeScript on **Next.js** (server-side rendering for catalogue/product pages), responsive CSS, **`next-intl`** (D-16; chosen over `react-i18next` because it supports server-rendered pages and language-prefixed URLs natively) | Responsive web/mobile web (NFR-6), English/Hindi (NFR-7), SEO and fast first paint for product pages (NFR-1), strong accessibility tooling for WCAG 2.1 AA (NFR-5) |
 | Backend | **Java 21 + Spring Boot** (decided in design review) | Mature transaction management, validation, security |
 | API style | REST over HTTPS, JSON, OpenAPI spec | Simple, well tooled |
-| Database | PostgreSQL | ACID transactions, row-level locking, full-text search, JSONB for specs |
+| Database | PostgreSQL | ACID transactions, row-level locking, `pg_trgm` trigram indexes for search, JSONB for specs |
 | Search | PostgreSQL substring matching on `pg_trgm` GIN indexes: every typed word must appear in the title, brand, description or any translated title (decision D-15) | Handles partial words ("shoe" finds "Shoes") and Hindi without a stemmer. Measured p95 114 ms on 504 products. Move to OpenSearch only if catalogue/traffic grows |
 | Cache (optional, later) | Redis, only if load tests show a need (task T12) | Not part of the first release (D-17). Guest sessions and carts live in PostgreSQL, so Redis is never the only copy of any data and is not an availability dependency |
 | Object storage / CDN | S3-compatible bucket + CDN | Product images, fast page loads (NFR-1) |
@@ -127,6 +128,7 @@ erDiagram
 ```
 
 Notes:
+
 - `CATEGORY.return_window_days` is the per-category configurable return window (FR-5.2). It is **copied onto the order line at placement**, so later configuration changes do not alter the window for existing orders.
 - Money is stored as integer **paise** (`bigint`), never floating point. Currency is INR only.
 - `ORDER.idempotency_key` is unique per guest session, and `request_hash` stores a hash of the request. Reusing a key with a different payload returns an error instead of a stale order (FR-3.6).
@@ -142,23 +144,24 @@ Notes:
 ## 6. Key Data Flows
 
 ### 6.1 Search and browse
+
 ```mermaid
 sequenceDiagram
     participant U as Browser
     participant A as API
-    participant R as Redis
     participant D as PostgreSQL
     U->>A: GET /products?q=shoes&brand=X&price=500-2000&rating=4
-    A->>R: lookup cached result
-    alt cache miss
-        A->>D: trigram keyword match + filters + facet counts
-        D-->>A: rows
-        A->>R: store (short TTL)
-    end
+    A->>D: trigram keyword match + filters
+    D-->>A: matching products, one page
+    A->>D: facet counts (categories, brands, price range)
+    D-->>A: counts
     A-->>U: results, facets, pagination
 ```
 
+There is no cache in the first release. If load tests ever show a need (task T12), a Redis cache for hot queries can be added in front of the database without changing this flow.
+
 ### 6.2 Checkout with atomic inventory deduction
+
 ```mermaid
 sequenceDiagram
     participant U as Browser
@@ -197,11 +200,13 @@ sequenceDiagram
         end
     end
 ```
+
 The conditional `UPDATE ... WHERE available >= n` makes the deduction atomic without explicit locks, so two concurrent buyers cannot both take the last unit. Lines are processed in a fixed order (by variant id) to avoid deadlocks.
 
 **Constraint of the single-transaction design (decision D-4).** The payment call happens while the transaction holds row locks on the inventory rows. This is safe only because the payment adapter is a local mock that answers in milliseconds, and the call has a hard 3 s timeout. **Before a real gateway is integrated, this flow must be redesigned** to reserve stock with an expiry, take payment outside the transaction, then confirm (with a job to release expired reservations). Skipping that step would hold locks during network calls and make popular items a bottleneck.
 
 ### 6.3 Order status progression and tracking
+
 ```mermaid
 sequenceDiagram
     participant S as Scheduler / internal API
@@ -217,6 +222,7 @@ sequenceDiagram
 ```
 
 ### 6.4 Cancellation and return
+
 ```mermaid
 sequenceDiagram
     participant U as Browser
@@ -237,6 +243,7 @@ sequenceDiagram
         R-->>U: 422 with reason and window
     end
 ```
+
 If the optimistic-lock update fails because the sub-order moved to Shipped first, the cancel is refused with "order already shipped".
 
 ## 7. State Machines
@@ -285,8 +292,12 @@ The customer-facing order status is derived from its sub-orders (for example "Pa
 | NFR-5 Accessibility | Semantic HTML, keyboard navigation, ARIA for the status timeline and filters, colour contrast checks, automated axe tests in CI plus manual audit |
 | NFR-6 Responsive | Mobile-first CSS, breakpoints for phone/tablet/desktop |
 | NFR-7 Localisation | i18n resource bundles (en, hi), `Intl.NumberFormat('en-IN')` for ₹, PIN code validation (6 digits), UTF-8 end to end |
-| NFR-8 Security (baseline) | HTTPS only, parameterised queries, input validation, signed httpOnly session cookies, CSRF protection, rate limiting on search and guest order lookup, no card data stored (mock payments). API documentation endpoints are off unless switched on for development. Internal status-event endpoint requires a service credential and is not routable from the internet. Phone, email and address are personal data: encrypt the database at rest, keep them out of logs, and define a retention period (India's DPDP Act applies) |
-| NFR-9 Usability | Consistent error format (`code`, `message`, `field`), loading and empty states |
+| NFR-8 Security: transport and input | HTTPS only, parameterised queries, server-side input validation, API documentation endpoints off unless switched on for development. Full security headers and a security scan are task T37 |
+| NFR-8a Security: guest session | Random 256-bit token stored only as a hash, `__Host-sid` cookie that is HttpOnly, Secure and SameSite=Lax, 30-day expiry renewed at most once an hour with the cookie re-sent on renewal, CSRF token required on every state-changing request, session created only when first needed, session creation rate limited per client address (D-18) |
+| NFR-8b Security: access control | A session can only reach its own cart and orders; guest order lookup needs order ID plus phone or email, answers "not found" in the same way for every miss, and will be rate limited (T29, T37). The internal status-event endpoint requires a service credential and is not routable from the internet |
+| NFR-8c Security: data protection | Phone, email and address are personal data: the database is encrypted at rest, they are kept out of logs, and a retention job anonymises them (D-11). No card data is stored (payments are mocked). Secrets come from a secrets manager, never from code (T37) |
+| NFR-8d Security: assurance | Dependency vulnerability check in CI (`npm audit`) and weekly Dependabot updates; coverage gates; an audit log of order, cancel, return and refund actions and an OWASP ZAP scan before release (T37) |
+| NFR-9 Usability | Every error has the same body (`code`, `message`, `correlationId`, optional `fieldErrors`), plus loading and empty states |
 
 ## 9. Deployment View
 
@@ -299,6 +310,7 @@ flowchart LR
     App1 & App2 --> PG[(PostgreSQL primary<br/>zone A)]
     PG -. replication .-> PGS[(Standby<br/>zone B)]
 ```
+
 Environments: local (Docker Compose), test, production.
 
 ## 10. Risks and Trade-offs
@@ -317,10 +329,11 @@ Environments: local (Docker Compose), test, production.
 | Browser-to-backend traffic goes through the frontend server | `src/proxy.ts` forwards `/api/*`; the frontend is therefore on the critical path for every API call and must be sized and monitored accordingly |
 | Polling for status wastes requests | 30 s interval is acceptable at 100 users; upgrade to SSE if needed |
 | Mock payment hides real-gateway complexity (webhooks, pending states) | Adapter models pending/failed/refunded states so a real gateway can replace it |
-| Discount and delivery rules undefined | Isolated pricing interface; rules to be supplied by the business |
-| Return windows undefined | Stored as per-category configuration data, not code |
+| Pricing rules may change, and pricing and coupons are on hold | The rules are defined in `requirements.md` (FR-2.5 to 2.10). They stay behind one pricing interface and are built in task T15 when it resumes |
+| Return windows may change | Stored as per-category configuration data and copied onto each order line when the order is placed, so a change never alters existing orders (D-10) |
 
 ## 11. Future Evolution
+
 - Extract Inventory and Orders into services only if scale or team size demands it.
 - Replace the mock adapter with a real gateway (webhook handling, reconciliation).
 - Add notifications (email/SMS), seller portal and native apps; all are currently out of scope.

@@ -20,7 +20,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.storefront.testsupport.IntegrationTest;
 
-/** F4: one client cannot fill the sessions table by starting sessions in a loop. */
+/** F4 and NFR-8a: one client cannot fill the sessions table by starting sessions in a loop. */
 @IntegrationTest
 @TestPropertySource(properties = "storefront.rate-limit.session-create-per-minute=3")
 class SessionRateLimitIT {

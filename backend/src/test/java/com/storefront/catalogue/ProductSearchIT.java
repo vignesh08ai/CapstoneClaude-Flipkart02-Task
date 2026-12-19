@@ -244,6 +244,23 @@ class ProductSearchIT extends StandardCatalogueTest {
 	}
 
 	@Test
+	void valuesOfTheWrongTypeGetPlainMessagesAndNeverMentionJava() throws Exception {
+		String[][] cases = { { "page", "abc", "must be a whole number" }, { "size", "5.5", "must be a whole number" },
+				{ "minPricePaise", "cheap", "must be a whole number" }, { "minRating", "abc", "must be a number" },
+				{ "inStock", "maybe", "must be true or false" }, { "brand", "x", "has an invalid value" } };
+		for (String[] c : cases) {
+			String body = search(c[0] + "=" + c[1]).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+				.andExpect(jsonPath("$.fieldErrors[0].field").value(c[0]))
+				.andExpect(jsonPath("$.fieldErrors[0].message").value(c[2]))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+			org.assertj.core.api.Assertions.assertThat(body).as(c[0]).doesNotContain("java.").doesNotContain("Failed to convert").doesNotContain(c[1]);
+		}
+	}
+
+	@Test
 	void overlongKeywordIsRejected() throws Exception {
 		search("q=" + "a".repeat(101)).andExpect(status().isBadRequest());
 	}

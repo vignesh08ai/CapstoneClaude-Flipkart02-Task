@@ -10,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.storefront.testsupport.IntegrationTest;
 
+/** Health endpoints the load balancer uses to route traffic away from a broken server (NFR-3). */
 @IntegrationTest
 class HealthIT {
 

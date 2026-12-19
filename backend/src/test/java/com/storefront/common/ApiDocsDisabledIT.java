@@ -13,7 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.storefront.testsupport.EmbeddedPostgresConfig;
 
 /**
- * F5: with default settings (what production runs) the API documentation is not published. This test
+ * F5 and NFR-8: with default settings (what production runs) the API documentation is not published. This test
  * deliberately does NOT use @IntegrationTest, which switches the documentation on.
  */
 @SpringBootTest
