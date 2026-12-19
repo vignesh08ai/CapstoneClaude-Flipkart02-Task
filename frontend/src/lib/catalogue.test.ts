@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  getProduct,
   hasActiveFilters,
   isShowableImage,
   parseFilters,
+  parseId,
+  pickVariant,
   searchProducts,
   toApiParams,
   toUrlParams,
@@ -132,6 +135,54 @@ describe("searchProducts", () => {
     expect(u.searchParams.get("minPricePaise")).toBe("1000");
     expect(u.searchParams.get("page")).toBe("1");
     expect(u.searchParams.get("lang")).toBe("en");
+    expect(init?.cache).toBe("no-store");
+  });
+});
+
+describe("parseId", () => {
+  it.each([["1", 1], ["42", 42], [" 7 ", 7], ["999999999999999", 999999999999999]])("accepts %j", (raw, n) => {
+    expect(parseId(raw)).toBe(n);
+  });
+
+  it.each([["abc"], ["-1"], ["0"], ["00"], ["1.5"], ["1e3"], [""], ["   "], ["1000000000000000"], ["9223372036854775808"], ["12abc"], ["+5"]])(
+    "rejects %j",
+    (raw) => {
+      expect(parseId(raw)).toBeUndefined();
+    },
+  );
+
+  it("takes the first of a repeated parameter and ignores a missing one", () => {
+    expect(parseId(["5", "6"])).toBe(5);
+    expect(parseId(undefined)).toBeUndefined();
+    expect(parseId([])).toBeUndefined();
+  });
+});
+
+describe("pickVariant", () => {
+  const v = (id: number, inStock: boolean) => ({ id, inStock }) as Parameters<typeof pickVariant>[0][number];
+
+  it("uses the requested variant, even when it is sold out", () => {
+    expect(pickVariant([v(1, true), v(2, false)], 2)?.id).toBe(2);
+  });
+
+  it("otherwise the first one in stock, otherwise the first", () => {
+    expect(pickVariant([v(1, false), v(2, true), v(3, true)])?.id).toBe(2);
+    expect(pickVariant([v(1, false), v(2, false)], 99)?.id).toBe(1);
+  });
+
+  it("gives nothing when there are no variants", () => {
+    expect(pickVariant([])).toBeUndefined();
+  });
+});
+
+describe("getProduct", () => {
+  it("calls the product endpoint with the language and no caching", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ id: 5 }), { status: 200 }));
+    await expect(getProduct(5, "hi")).resolves.toEqual({ id: 5 });
+    const [url, init] = spy.mock.calls[0];
+    const u = new URL(String(url), "http://x");
+    expect(u.pathname).toBe("/api/v1/products/5");
+    expect(u.searchParams.get("lang")).toBe("hi");
     expect(init?.cache).toBe("no-store");
   });
 });

@@ -706,9 +706,10 @@ const pkg = JSON.parse(read("frontend/package.json"));
   const readme = read("README.md");
   if (!new RegExp(`\`size\` \\(1 to ${maxSize}\\)`).test(readme)) problems.push(`README says a different maximum page size than the code (${maxSize})`);
   if (maxQ !== "100") problems.push(`keyword limit in code is ${maxQ}, documents and the frontend use 100`);
-  const searchPage = read("frontend/src/app/[locale]/search/page.tsx");
+  // The keyword is cut where the address is read (parseFilters), once, for every page that searches.
+  const catalogue = read("frontend/src/lib/catalogue.ts");
   const form = read("frontend/src/components/SearchForm.tsx");
-  if (!searchPage.includes(`slice(0, ${maxQ})`)) problems.push("frontend search page does not cut keywords to the backend limit");
+  if (!catalogue.includes(`.slice(0, ${maxQ})`)) problems.push(`frontend (src/lib/catalogue.ts) does not cut keywords to the backend limit of ${maxQ}`);
   if (!form.includes(`maxLength={${maxQ}}`)) problems.push("frontend search box does not use the backend keyword limit");
   if (defSize !== "20") problems.push(`default page size is ${defSize}`);
   const languages = read("backend/src/main/java/com/storefront/catalogue/Languages.java").match(/PATTERN = "([^"]+)"/)?.[1];

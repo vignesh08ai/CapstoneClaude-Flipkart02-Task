@@ -4,7 +4,7 @@
 //
 // It starts the built app on a free port, points it at a stub backend that records what it receives,
 // and checks the things unit tests cannot: the <html lang> attribute, redirects, localised 404 pages,
-// escaping of search text, response headers, and the /api proxy (including that the backend address
+// escaping of search text, the product page and its variants, response headers, and the /api proxy (including that the backend address
 // is read when the server starts, not when it was built).
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -60,6 +60,32 @@ function startStubBackend(port) {
         page: 0, size: 20, totalItems: 2, totalPages: 1,
         facets: { categories: [{ slug: "fashion", name: hindi ? "फ़ैशन" : "Fashion", count: 2 }], brands: [{ id: 7, name: "Kiraya", count: 1 }], priceRange: { minPaise: 12950, maxPaise: 129900 } },
       }));
+    } else if (/^\/api\/v1\/products\/\d+$/.test(url.pathname)) {
+      // Product detail, same shape as the real backend. 1 = normal, 2 = markup in the text, 500 = backend failure, anything else = unknown.
+      const id = Number(url.pathname.split("/").pop());
+      const hindi = url.searchParams.get("lang") === "hi";
+      if (id === 500) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ code: "INTERNAL_ERROR", message: "Something went wrong" }));
+      } else if (id === 1 || id === 2) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          id, title: id === 2 ? "Tricky <b>bold</b> & co" : hindi ? "कीराया इको कुर्ता" : "Kiraya Eco Kurta",
+          description: id === 2 ? "<script>alert(1)</script>" : "Made for everyday use.", brand: "Kiraya",
+          category: { slug: "fashion", name: hindi ? "फ़ैशन" : "Fashion" }, seller: { id: 5, name: "Sunrise Wholesale" },
+          specs: [{ name: "Fabric", value: "Linen" }, { name: "Fit", value: "Relaxed" }],
+          avgRating: 3.4, ratingCount: 111, returnWindowDays: id === 2 ? 0 : 15, returnable: id !== 2,
+          images: [{ url: "https://placehold.co/600x600/png?text=One", alt: "Front view" }, { url: "https://placehold.co/600x600/png?text=Two", alt: "" }],
+          variants: [
+            { id: 11, sku: "A", size: "M", colour: "Blue", pricePaise: 129900, mrpPaise: 199900, discountPercent: 35, inStock: true, lowStock: false },
+            { id: 12, sku: "B", size: "L", colour: "Red", pricePaise: 149950, mrpPaise: 149950, discountPercent: 0, inStock: true, lowStock: true },
+            { id: 13, sku: "C", size: "XL", colour: "Red", pricePaise: 159900, mrpPaise: 199900, discountPercent: 20, inStock: false, lowStock: false },
+          ],
+        }));
+      } else {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ code: "PRODUCT_NOT_FOUND", message: "Product not found" }));
+      }
     } else if (req.method === "POST" && req.url === "/api/v1/session") {
       res.writeHead(201, {
         "Content-Type": "application/json",
@@ -187,6 +213,7 @@ async function main() {
       sent.get("q") === "kurta" && sent.get("category") === "fashion" && sent.get("brand") === "7" && sent.get("minPricePaise") === "10000"
       && sent.get("maxPricePaise") === "200000" && sent.get("minRating") === "4" && sent.get("sort") === "price_asc" && sent.get("page") === "0" && sent.get("lang") === "en",
       call?.url);
+    check("each product title links to its detail page in the same language", r.text.includes('href="/en/products/1"') && r.text.includes('href="/en/products/2"'));
     r = await page(base, "/hi/search?q=kurta");
     check("Hindi results show Hindi product names and Hindi interface text", r.text.includes("कीराया इको कुर्ता") && r.text.includes("फ़िल्टर"));
     r = await page(base, "/en/search?q=nothing-matches");
@@ -194,6 +221,53 @@ async function main() {
     r = await page(base, "/en/search?q=explode");
     check("a backend error shows the plain-language message, not the error details",
       r.text.includes("We could not load the products") && !r.text.includes("INTERNAL_ERROR"));
+
+    console.log("\nProduct detail page");
+    seen.length = 0;
+    r = await page(base, "/en/products/1");
+    check("a product page renders", r.response.status === 200);
+    check("the product name, brand, seller and specifications are in the HTML (no JavaScript needed)",
+      r.text.includes("Kiraya Eco Kurta") && r.text.includes("Brand: Kiraya") && r.text.includes("Sunrise Wholesale") && r.text.includes("Linen"));
+    check("the default variant shows price, M.R.P. and discount in rupees", r.text.includes("₹1,299") && r.text.includes("₹1,999") && r.text.includes("35% off"));
+    check("stock and return window are shown", r.text.includes("In stock") && r.text.includes("Returnable within 15 days"));
+    check("pictures go through the image optimiser", /<img[^>]+src="\/_next\/image\?url=https%3A%2F%2Fplacehold\.co/.test(r.text));
+    check("each variant is an ordinary link carrying ?variant=, and the chosen one is marked",
+      r.text.includes('href="/en/products/1?variant=12"') && r.text.includes('aria-current="true"'));
+    check("Add to cart is disabled (the cart is not built yet) and says so", /<button[^>]+disabled[^>]*>Add to cart/.test(r.text) && r.text.includes("not available yet"));
+    const detailCall = seen.find((s) => s.url.startsWith("/api/v1/products/1"));
+    check("the backend was asked for this product in English", detailCall?.url === "/api/v1/products/1?lang=en", detailCall?.url);
+
+    r = await page(base, "/en/products/1?variant=13");
+    check("choosing another variant (in the address) changes price and stock", r.text.includes("₹1,599") && r.text.includes("20% off") && !r.text.includes("35% off"));
+    check("a sold-out variant is marked and cannot be added to the cart", r.text.includes("Out of stock") && r.text.includes("it cannot be added to the cart") && /<button[^>]+disabled/.test(r.text));
+    r = await page(base, "/en/products/1?variant=12");
+    check("a variant with 1 to 5 left says so, and a price equal to the M.R.P. shows no discount", r.text.includes("Only a few left") && r.text.includes("₹1,499.50") && !r.text.includes("35% off") && !r.text.includes("20% off"));
+    r = await page(base, "/en/products/1?variant=nonsense");
+    check("an unknown variant in the address shows the default one instead of failing", r.response.status === 200 && r.text.includes("₹1,299"));
+    r = await page(base, "/en/products/2");
+    check("markup in product text is shown as text, not as HTML",
+      r.text.includes("Tricky &lt;b&gt;bold&lt;/b&gt; &amp; co") && !r.text.includes("Tricky <b>bold</b>") && !r.text.includes("<script>alert(1)</script>"));
+    check("a product with a 0-day return window says Not returnable", r.text.includes("Not returnable"));
+
+    r = await page(base, "/hi/products/1");
+    check('the Hindi product page has <html lang="hi">, Hindi product text and Hindi interface text',
+      /<html lang="hi"/.test(r.text) && r.text.includes("कीराया इको कुर्ता") && r.text.includes("कार्ट में जोड़ें") && r.text.includes("₹1,299"));
+    const hindiCall = seen.find((s) => s.url.startsWith("/api/v1/products/1?lang=hi"));
+    check("...and the backend was asked for Hindi", Boolean(hindiCall), JSON.stringify(seen.map((s) => s.url)));
+
+    r = await page(base, "/en/products/999");
+    check("an unknown product is a 404 in English", r.response.status === 404 && r.text.includes("Page not found"));
+    r = await page(base, "/hi/products/999");
+    check("...and in Hindi", r.response.status === 404 && r.text.includes("पेज नहीं मिला"));
+    seen.length = 0;
+    for (const bad of ["abc", "-1", "0", "99999999999999999999"]) {
+      r = await page(base, `/en/products/${bad}`);
+      check(`a bad product id (${bad}) is a 404`, r.response.status === 404 && r.text.includes("Page not found"));
+    }
+    check("...without asking the backend", !seen.some((s) => s.url.startsWith("/api/v1/products/")), JSON.stringify(seen.map((s) => s.url)));
+    r = await page(base, "/en/products/500");
+    check("a backend error shows the plain-language message, not the error details",
+      r.text.includes("We could not load this product") && !r.text.includes("INTERNAL_ERROR"));
 
     console.log("\nThe /api proxy (backend address given at start-up, not at build)");
     r = await page(base, `/api/v1/products?q=kurta&size=2`);
@@ -229,6 +303,11 @@ async function main() {
       r.response.status === 200 && r.text.includes("We could not load the products") && r.text.includes("Try again"));
     r = await page(base, "/hi/search?q=kurta");
     check("...and in Hindi", r.text.includes("हम उत्पाद लोड नहीं कर सके"));
+    r = await page(base, "/en/products/1");
+    check("with the backend down the product page still answers with the plain-language message",
+      r.response.status === 200 && r.text.includes("We could not load this product") && r.text.includes("Try again"));
+    r = await page(base, "/hi/products/1");
+    check("...and in Hindi", r.text.includes("हम यह उत्पाद लोड नहीं कर सके"));
   } finally {
     stopProcessTree(app);
     stub.closeAllConnections();

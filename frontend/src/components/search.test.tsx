@@ -48,6 +48,16 @@ describe("ProductCard", () => {
     expect(screen.queryByText("Out of stock")).not.toBeInTheDocument();
   });
 
+  it("links the title to the product's page in the current language, so the whole card opens it", () => {
+    card(product({ id: 42 }));
+    expect(screen.getByRole("link", { name: "Kiraya Eco Kurta" })).toHaveAttribute("href", "/en/products/42");
+  });
+
+  it("links to the Hindi page in Hindi", () => {
+    card(product({ id: 42 }), "hi");
+    expect(screen.getByRole("link", { name: "Kiraya Eco Kurta" })).toHaveAttribute("href", "/hi/products/42");
+  });
+
   it("shows paise exactly and no discount when the price equals the M.R.P.", () => {
     card(product({ pricePaise: 12950, mrpPaise: 12950, discountPercent: 0 }));
     expect(screen.getByText("₹129.50")).toBeInTheDocument();
