@@ -49,6 +49,7 @@ Severity: **High** = would cause wrong behaviour or a rework of the design. **Me
 | D-12 | AWS, ap-south-1 (Mumbai) | Data stays in India; fits the architecture | Owner (delegated) |
 | D-13 | Generated seed catalogue (about 500 products), CSV import for real data later | No real data supplied | Owner (delegated) |
 | D-14 | Hindi: human-translated UI, machine-translated seed text sampled by a Hindi speaker | Balances cost and quality | Owner (delegated) |
+| D-16 | Frontend uses `next-intl` instead of `react-i18next`, URLs always start with the language (`/en`, `/hi`), and the browser reaches the backend through a Next.js rewrite of `/api/*` (same origin, no CORS). Changed during implementation (T06) | `next-intl` supports server components and language-prefixed routes directly. Same origin keeps the session cookie and CSRF protection (T07) simple | Implementer, accepted by owner |
 | D-15 | Keyword search uses `pg_trgm` substring matching, not `tsvector` full-text search. Changed during implementation (T10) | Full-text search with the `simple` config only matches whole words, so "shoe" would not find "Shoes". Substring matching supports partial words and Hindi. Measured p95 114 ms on the 504-product seed | Implementer, accepted by owner |
 
 ## 4. Open Items

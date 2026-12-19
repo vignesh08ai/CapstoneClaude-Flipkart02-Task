@@ -19,7 +19,7 @@ Customer-facing e-commerce platform: catalogue and search, cart and checkout, or
 | `docker-compose.yml` | Local PostgreSQL and Redis (optional for tests) |
 | `.github/workflows/ci.yml` | CI: build and test the backend |
 
-The Next.js frontend (T06) has not been started.
+| `frontend/` | Next.js 16 / React 19 / TypeScript web app, English and Hindi (npm) |
 
 ## Backend
 
@@ -36,6 +36,28 @@ To run the application you need PostgreSQL. With Docker: `docker compose up -d`,
 Settings come from `DB_URL`, `DB_USER`, `DB_PASSWORD` (defaults match `docker-compose.yml`).
 
 Useful URLs when running: `/actuator/health`, `/v3/api-docs`, `/swagger-ui.html`.
+
+## Frontend (task T06)
+
+Requires Node 22 or newer.
+
+```
+cd frontend
+npm ci
+npm run dev        # http://localhost:3000 (redirects to /en)
+npm run lint       # includes accessibility rules
+npm run typecheck
+npm test           # unit tests plus automated accessibility (axe) checks in English and Hindi
+npm run build
+```
+
+- Every URL starts with a language: `/en/...` or `/hi/...`. Text lives in `frontend/messages/en.json` and `hi.json`;
+  a test fails if the two files differ in keys or if a Hindi entry is still English.
+- Use `Link`, `usePathname` and `useRouter` from `@/i18n/navigation`, not from `next/*`, so links keep the language.
+- Money: `formatPaise(129900)` gives `₹1,299`, with Indian digit grouping (`src/lib/money.ts`).
+- API calls: `apiGet` in `src/lib/api.ts`. The browser calls `/api/*` on its own origin and Next forwards it to the
+  backend (`BACKEND_URL`, default `http://localhost:8080`), so there is no CORS and later session cookies work.
+- The Hindi interface text is a first draft by the implementer and needs review by a Hindi speaker (D-14).
 
 ## Catalogue API (tasks T09 to T11)
 

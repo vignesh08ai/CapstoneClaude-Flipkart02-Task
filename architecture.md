@@ -16,7 +16,7 @@ Why, given the requirements:
 
 | Layer | Choice | Rationale |
 |---|---|---|
-| Frontend | React + TypeScript on **Next.js** (server-side rendering for catalogue/product pages), responsive CSS, `react-i18next` | Responsive web/mobile web (NFR-6), English/Hindi (NFR-7), SEO and fast first paint for product pages (NFR-1), strong accessibility tooling for WCAG 2.1 AA (NFR-5) |
+| Frontend | React + TypeScript on **Next.js** (server-side rendering for catalogue/product pages), responsive CSS, **`next-intl`** (D-16; chosen over `react-i18next` because it supports server-rendered pages and language-prefixed URLs natively) | Responsive web/mobile web (NFR-6), English/Hindi (NFR-7), SEO and fast first paint for product pages (NFR-1), strong accessibility tooling for WCAG 2.1 AA (NFR-5) |
 | Backend | **Java 21 + Spring Boot** (decided in design review) | Mature transaction management, validation, security |
 | API style | REST over HTTPS, JSON, OpenAPI spec | Simple, well tooled |
 | Database | PostgreSQL | ACID transactions, row-level locking, full-text search, JSONB for specs |
