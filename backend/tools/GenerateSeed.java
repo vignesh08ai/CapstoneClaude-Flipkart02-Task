@@ -137,7 +137,7 @@ public class GenerateSeed {
 		List<String> translations = new ArrayList<>();
 		products.add(row("ref", "category", "brand", "seller", "title", "description", "specs_json", "rating",
 				"rating_count", "images", "listed_days_ago"));
-		variants.add(row("product_ref", "sku", "size", "colour", "mrp_paise", "price_paise", "stock"));
+		variants.add(row("product_ref", "sku", "size", "colour", "mrp_paise", "price_paise", "stock", "images"));
 		translations.add(row("product_ref", "locale", "title", "description"));
 
 		int counter = 0;
@@ -190,8 +190,17 @@ public class GenerateSeed {
 							mrp = price;
 						}
 						int stock = RND.nextInt(12) == 0 ? 0 : (RND.nextInt(6) == 0 ? 1 + RND.nextInt(5) : 6 + RND.nextInt(60));
+						// Variants that differ in colour get their own pictures (FR-1.5); a product with one
+						// colour (or none) shows the product's pictures for every variant. This consumes no
+						// random numbers, so the rest of the seed is the same as before.
+						String variantImages = colours.size() > 1
+								? String.join("|",
+										"https://placehold.co/600x600/png?text=" + slugText + "+" + URLEncoder.encode(colour, StandardCharsets.UTF_8),
+										"https://placehold.co/600x600/png?text=" + slugText + "+" + URLEncoder.encode(colour, StandardCharsets.UTF_8) + "+2")
+								: "";
 						variants.add(row(ref, ref + "-V%02d".formatted(v), size, colour,
-								String.valueOf(mrp * 100L), String.valueOf(price * 100L), String.valueOf(stock)));
+								String.valueOf(mrp * 100L), String.valueOf(price * 100L), String.valueOf(stock),
+								variantImages));
 					}
 				}
 			}

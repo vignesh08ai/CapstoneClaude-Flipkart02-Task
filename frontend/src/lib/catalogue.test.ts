@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getProduct,
   hasActiveFilters,
+  imagesForVariant,
   isShowableImage,
   parseFilters,
   parseId,
@@ -184,5 +185,27 @@ describe("getProduct", () => {
     expect(u.pathname).toBe("/api/v1/products/5");
     expect(u.searchParams.get("lang")).toBe("hi");
     expect(init?.cache).toBe("no-store");
+  });
+});
+
+describe("imagesForVariant (FR-1.5)", () => {
+  const shared = { url: "https://placehold.co/s", alt: "s", variantId: null };
+  const legacy = { url: "https://placehold.co/l", alt: "l" }; // an API that does not send variantId
+  const blue = { url: "https://placehold.co/b", alt: "b", variantId: 11 };
+  const red = { url: "https://placehold.co/r", alt: "r", variantId: 12 };
+  const all = [shared, blue, red, legacy];
+
+  it("gives the variant's own pictures only", () => {
+    expect(imagesForVariant(all, 11)).toEqual([blue]);
+  });
+
+  it("gives the shared pictures when the variant has none, when it is unknown, or when there is no variant", () => {
+    expect(imagesForVariant(all, 99)).toEqual([shared, legacy]);
+    expect(imagesForVariant(all, undefined)).toEqual([shared, legacy]);
+  });
+
+  it("gives nothing when there is nothing to show", () => {
+    expect(imagesForVariant([], 11)).toEqual([]);
+    expect(imagesForVariant([red], 11)).toEqual([]);
   });
 });

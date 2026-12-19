@@ -8,7 +8,7 @@ Customer-facing e-commerce platform: catalogue and search, cart and checkout, or
 |---|---|
 | `requirements.md` | Functional and non-functional requirements |
 | `architecture.md` | High-level design: components, data model, flows |
-| `design-review.md` | Design review findings and agreed decisions (D-1 to D-26) |
+| `design-review.md` | Design review findings and agreed decisions (D-1 to D-29) |
 | `code-review.md` | Code review before the first pull request: findings, fixes and evidence |
 | `impl-plan.md` | Dependency-ordered task list (T01 to T44) and progress |
 | `verification-report.md` | Result of the last full verification run: test and coverage numbers, document checks, and where each requirement stands |
@@ -89,8 +89,8 @@ npm run smoke           # after a build: starts the real app and checks redirect
 - Use `Link`, `usePathname` and `useRouter` from `@/i18n/navigation`, not from `next/*`, so links keep the language.
   Switching language keeps the current page and its query string.
 - Search results (`src/app/[locale]/search/`, task T13) are rendered on the server from `GET /api/v1/products`. Filters and sorting are a plain GET form; the address carries them: `q`, `category` (repeatable), `brand` (repeatable id), `minPrice` and `maxPrice` (whole rupees), `minRating` (1 to 4), `sort`, `page` (from 1). Unknown or invalid values are ignored. Each product title links to its page.
-- Product page (`src/app/[locale]/products/[id]/`, task T14) is rendered on the server from `GET /api/v1/products/{id}`: images, brand, seller, specifications, price with M.R.P. and % off, stock, and the return window ("Not returnable" for a 0-day window). Variants are plain links (`?variant=ID`), so choosing one works without JavaScript; an unknown variant shows the default. An id that is not a positive whole number, or that does not exist, gives the localised 404. **Add to cart** is a button that works in the browser (see the guest cart below); it is disabled, with the reason, for a sold-out variant. Images are the product's and do not change with the variant, because the API does not return per-variant images.
-- Cart page (`src/app/[locale]/cart/`, task T17 and the part of T19 that does not need pricing) is rendered in the browser, not on the server, because the cart belongs to the visitor's session: lines with catalogue unit price and quantity x price, quantity change, remove, stock-limit messages, empty, loading and error states. It needs JavaScript. There is **no total, delivery charge, discount or coupon**: pricing is on hold (T15, T15a). Client code is `src/lib/cart.ts` (`getCart`, `addToCart`, `setCartQuantity`, `removeCartItem`).
+- Product page (`src/app/[locale]/products/[id]/`, task T14) is rendered on the server from `GET /api/v1/products/{id}`: images, brand, seller, specifications, price with M.R.P. and % off, stock, and the return window ("Not returnable" for a 0-day window). Variants are plain links (`?variant=ID`), so choosing one works without JavaScript; an unknown variant shows the default. An id that is not a positive whole number, or that does not exist, gives the localised 404. **Add to cart** is a button that works in the browser (see the guest cart below); it is disabled, with the reason, for a sold-out variant. Pictures follow the chosen variant: each picture carries a `variantId` (`null` = shared), the page shows the variant's own and falls back to the shared ones (D-28). The tab title is the product name (D-29).
+- Cart page (`src/app/[locale]/cart/`, task T17 and the part of T19 that does not need pricing) is rendered in the browser, not on the server, because the cart belongs to the visitor's session: lines with catalogue unit price and quantity x price, quantity change, remove, stock-limit messages, empty, loading and error states. It needs JavaScript. There is **no total, delivery charge, discount or coupon**: pricing is on hold (T15, T15a). Client code is `src/lib/cart.ts` (`getCart`, `addToCart`, `setCartQuantity`, `removeCartItem`). The header's Cart link shows the number of items, the sum of quantities (`CartLink`, decision D-27): it is read in the browser, only for a visitor who has a session, and updated by every add, change and remove, so the pages stay shared and cached. The cart page's tab title is "Your cart" (D-29).
 - Money: `formatPaise(129900)` gives `₹1,299`, with Indian digit grouping (`src/lib/money.ts`).
 - API calls: `apiGet` and `apiSend` in `src/lib/api.ts`. The browser calls `/api/*` on its own origin and the proxy in
   `src/proxy.ts` forwards it to the backend, so there is no CORS and the session cookie works.
@@ -104,7 +104,7 @@ npm run smoke           # after a build: starts the real app and checks redirect
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/v1/products` | Search and filter. Parameters: `q`, `category` (repeatable slug), `brand` (repeatable id), `minPricePaise`, `maxPricePaise`, `minRating`, `inStock`, `sort` (`relevance`, `price_asc`, `price_desc`, `rating`, `newest`), `lang` (`en`, `hi`), `page` (from 0), `size` (1 to 50). Returns items, paging and facet counts |
-| `GET /api/v1/products/{id}?lang=hi` | Product page: images, specs, seller, variants with price, discount and stock state |
+| `GET /api/v1/products/{id}?lang=hi` | Product page: images (each with `variantId`, `null` when shared by all variants), specs, seller, variants with price, discount and stock state |
 
 Prices are integer paise. Exact stock is never returned; variants carry `inStock` and `lowStock`. An unsupported `lang`
 is rejected with 400 on both endpoints.
@@ -112,6 +112,7 @@ is rejected with 400 on both endpoints.
 ### Seed data and importing a catalogue
 
 About 500 fictional products (504 products, 2,490 variants, 504 Hindi translations) are in `backend/src/main/resources/seed/`.
+Variants of products sold in more than one colour (1,597 of them) have two pictures of their own in the optional `images` column of `variants.tsv`; the other variants show the product's pictures.
 To regenerate the files, run `java tools/GenerateSeed.java` from `backend/`; the output is deterministic.
 Hindi text is machine-generated and needs review by a Hindi speaker (decision D-14).
 
@@ -119,6 +120,7 @@ To load a real catalogue, write `products.tsv`, `variants.tsv` and optionally `t
 required columns are listed in the header comment of `CatalogueImporter`) into a folder and set
 `STOREFRONT_SEED_ENABLED=true` and `STOREFRONT_SEED_LOCATION=file:///path/to/folder/`.
 
+- `variants.tsv` may have an optional `images` column (addresses separated by `|`, at most 10): pictures shown only when that variant is chosen. A variant without any shows the product's own pictures.
 - Files saved by Excel or Notepad (UTF-8 with a byte-order mark) are accepted.
 - Every row is checked before anything is saved. If anything is wrong, **nothing is imported** and the error lists every
   problem with its file, line and column, for example

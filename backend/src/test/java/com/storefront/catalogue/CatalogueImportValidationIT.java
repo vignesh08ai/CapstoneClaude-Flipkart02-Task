@@ -171,6 +171,61 @@ class CatalogueImportValidationIT {
 		assertThat(failure().getMessage()).contains("products.tsv line 3").contains("'A' appears more than once");
 	}
 
+	// ---- FR-1.5: pictures of one variant ----
+
+	private static final String VARIANTS_HEADER_WITH_IMAGES = VARIANTS_HEADER + "\timages";
+
+	@Test
+	void aBadVariantImageAddressNamesTheVariantsFileLineAndColumn() throws Exception {
+		write("products.tsv", PRODUCTS_HEADER, goodProduct("A"));
+		write("variants.tsv", VARIANTS_HEADER_WITH_IMAGES, goodVariant("A", "SKU-1") + "\thttps://img.test/ok.png",
+				goodVariant("A", "SKU-2") + "\tjavascript:alert(1)");
+
+		assertThat(failure().getMessage()).contains("variants.tsv line 3").contains("column 'images'")
+			.contains("not a valid image address");
+		assertThat(count("product")).isZero();
+	}
+
+	@Test
+	void moreThanTenImagesForOneVariantAreRejected() throws Exception {
+		String many = String.join("|", IntStream.rangeClosed(1, 11).mapToObj(i -> "https://img.test/" + i + ".png").toList());
+		write("products.tsv", PRODUCTS_HEADER, goodProduct("A"));
+		write("variants.tsv", VARIANTS_HEADER_WITH_IMAGES, goodVariant("A", "SKU-1") + "\t" + many);
+
+		assertThat(failure().getMessage()).contains("variants.tsv line 2").contains("at most 10 images");
+	}
+
+	@Test
+	void variantImagesAreSavedAndReplacedAsASet() throws Exception {
+		write("products.tsv", PRODUCTS_HEADER, goodProduct("A"));
+		write("variants.tsv", VARIANTS_HEADER_WITH_IMAGES,
+				goodVariant("A", "SKU-1") + "\thttps://img.test/1.png|https://img.test/2.png",
+				row("A", "SKU-2", "", "", "10000", "8000", "5", ""));
+		importer.importFrom(CatalogueFixture.location(dir));
+		importer.importFrom(CatalogueFixture.location(dir));
+
+		assertThat(jdbc.sql("SELECT url FROM product_image WHERE variant_id IS NOT NULL ORDER BY position")
+			.query(String.class).list()).containsExactly("https://img.test/1.png", "https://img.test/2.png");
+		assertThat(jdbc.sql("SELECT alt FROM product_image WHERE variant_id IS NOT NULL ORDER BY position")
+			.query(String.class).list()).containsExactly("Title A - Red M - image 1", "Title A - Red M - image 2");
+		// the product's own picture is untouched, and a variant without pictures has no rows
+		assertThat(jdbc.sql("SELECT count(*) FROM product_image WHERE variant_id IS NULL").query(Long.class).single()).isEqualTo(1);
+
+		write("variants.tsv", VARIANTS_HEADER_WITH_IMAGES, goodVariant("A", "SKU-1") + "\thttps://img.test/3.png",
+				row("A", "SKU-2", "", "", "10000", "8000", "5", ""));
+		importer.importFrom(CatalogueFixture.location(dir));
+		assertThat(jdbc.sql("SELECT url FROM product_image WHERE variant_id IS NOT NULL").query(String.class).list())
+			.containsExactly("https://img.test/3.png");
+	}
+
+	@Test
+	void variantImagesAreOptionalSoOlderFilesStillImport() throws Exception {
+		writeValid("A", "SKU-1");
+		importer.importFrom(CatalogueFixture.location(dir));
+
+		assertThat(jdbc.sql("SELECT count(*) FROM product_image WHERE variant_id IS NOT NULL").query(Long.class).single()).isZero();
+	}
+
 	// ---- F3: missing and invalid fields name their file, line and column ----
 
 	@Test

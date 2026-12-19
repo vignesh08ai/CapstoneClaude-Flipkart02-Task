@@ -9,7 +9,7 @@ had a release yet, so everything sits under Unreleased.
 ### Added
 
 - Requirements (`requirements.md`), architecture (`architecture.md`), design
-  review with 26 recorded decisions (`design-review.md`) and a dependency-ordered
+  review with 29 recorded decisions (`design-review.md`) and a dependency-ordered
   implementation plan of 45 tasks (`impl-plan.md`).
 - Spring Boot 4.2.1 backend on Java 21 with Flyway migrations (baseline,
   catalogue, guest sessions), a single error body with correlation id,
@@ -24,7 +24,7 @@ had a release yet, so everything sits under Unreleased.
   minute per client.
 - Next.js 16 frontend with English and Hindi routes, an accessible page shell,
   search page, runtime `/api` proxy to the backend and an exact money formatter.
-- 241 backend tests and 284 frontend tests, with coverage gates (backend 95%
+- 249 backend tests and 324 frontend tests, with coverage gates (backend 95%
   lines and 84% branches; frontend 97% lines and 92% branches).
 - Verification suite in `verify/` (15 steps): tests, dependency vulnerability
   scan, document structure and consistency checks, diagram parsing, encoding
@@ -59,8 +59,24 @@ had a release yet, so everything sits under Unreleased.
   review (D-14). The 10-per-line and 50-per-cart limits are guesses for the
   owner to confirm.
 
+- Pictures follow the chosen variant (FR-1.5, D-28): `GET /api/v1/products/{id}` returns
+  each picture with a `variantId` (`null` = shared by all variants); the product page shows
+  the variant's own pictures and falls back to the shared ones. The seed gives each variant
+  of a product sold in more than one colour two pictures of its own (1,597 variants); the
+  importer reads an optional `images` column in `variants.tsv` with the usual file, line and
+  column errors. Migration V5 keeps the search thumbnail a shared picture.
+- The Cart link in the header shows the number of items, the sum of quantities (FR-2.11,
+  D-27), in English and Hindi, with an accessible name such as "Cart, 3 items". It updates
+  after add, change and remove without a reload; a visitor with no session sees no number and
+  no session is created; if the cart cannot be read the number is left out; the pages stay
+  statically cached.
+- Browser tab titles for the cart page ("Your cart") and the product page (the product name,
+  escaped), in English and Hindi (D-29).
+
 ### Changed
 
+- The cart line picture is now the line's own variant picture or a shared one; before, a
+  variant with no picture of its own could show another variant's picture.
 - A fractional number where a whole number is expected in a JSON body (for example a quantity of
   1.5) is now rejected with 400 instead of being cut to a whole number
   (`spring.jackson.deserialization.accept-float-as-int=false`).

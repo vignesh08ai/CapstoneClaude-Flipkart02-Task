@@ -8,12 +8,21 @@ import { renderWithIntl } from "@/test/render";
 import CatchAll from "./[locale]/[...rest]/page";
 import NotFound from "./[locale]/not-found";
 import HomePage from "./[locale]/page";
-import ProductPage from "./[locale]/products/[id]/page";
+import CartPage, { generateMetadata as cartMetadata } from "./[locale]/cart/page";
+import ProductPage, { generateMetadata as productMetadata } from "./[locale]/products/[id]/page";
 import SearchPage from "./[locale]/search/page";
 import type { RawParams } from "@/lib/catalogue";
 
 const setRequestLocale = vi.hoisted(() => vi.fn());
-vi.mock("next-intl/server", () => ({ setRequestLocale }));
+vi.mock("next-intl/server", async () => {
+  const { messages } = await import("@/test/render");
+  return {
+    setRequestLocale,
+    // Reads the real message files, so the tab titles tested below are the ones visitors see.
+    getTranslations: async ({ locale, namespace }: { locale: "en" | "hi"; namespace: "Cart" }) =>
+      (key: string) => (messages[locale][namespace] as Record<string, string>)[key],
+  };
+});
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   usePathname: () => "/en",
@@ -259,6 +268,55 @@ describe("product detail page", () => {
     backend(productDetail());
     const { container } = await renderProduct("1");
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("tab titles", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ["en", "Your cart"],
+    ["hi", "आपका कार्ट"],
+  ] as const)("the cart page is titled in %s", async (locale, title) => {
+    expect(await cartMetadata({ params: params(locale) })).toEqual({ title });
+  });
+
+  it("the cart page still renders its content", async () => {
+    const ui = await CartPage({ params: params("en") });
+    expect(ui).toBeTruthy();
+  });
+
+  it.each([
+    ["en", "Kiraya Eco Kurta"],
+    ["hi", "किराया इको कुर्ता"],
+  ] as const)("the product page is titled with the product's name in %s", async (locale, title) => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify(productDetail({ title })), { status: 200 }));
+    expect(await productMetadata({ params: Promise.resolve({ locale, id: "1" }) })).toEqual({ title });
+    expect(new URL(String(spy.mock.calls[0][0]), "http://x").searchParams.get("lang")).toBe(locale);
+  });
+
+  it("passes a product name through as plain text (the page escapes it when it writes the title)", async () => {
+    const name = "<script>alert(1)</script> & Co";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify(productDetail({ title: name })), { status: 200 }),
+    );
+    expect(await productMetadata({ params: Promise.resolve({ locale: "en", id: "1" }) })).toEqual({ title: name });
+  });
+
+  it("has no title of its own, and does not ask the backend, for an id that cannot exist", async () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    expect(await productMetadata({ params: Promise.resolve({ locale: "en", id: "abc" }) })).toEqual({});
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("has no title of its own when the backend fails or does not know the product", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ code: "PRODUCT_NOT_FOUND", message: "x" }), { status: 404 }));
+    expect(await productMetadata({ params: Promise.resolve({ locale: "en", id: "5" }) })).toEqual({});
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+    expect(await productMetadata({ params: Promise.resolve({ locale: "en", id: "5" }) })).toEqual({});
   });
 });
 

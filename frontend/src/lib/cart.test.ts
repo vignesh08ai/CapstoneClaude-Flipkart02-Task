@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError } from "./api";
-import { addToCart, cartErrorKind, getCart, removeCartItem, setCartQuantity, type Cart } from "./cart";
+import {
+  addToCart,
+  cartErrorKind,
+  getCart,
+  getCartCount,
+  refreshCartCount,
+  removeCartItem,
+  resetCartCount,
+  setCartQuantity,
+  subscribeToCartCount,
+  type Cart,
+} from "./cart";
 import { resetSessionCache } from "./session";
 
 const json = (status: number, body: unknown) =>
@@ -17,7 +28,10 @@ function calls(spy: { mock: { calls: Parameters<typeof fetch>[] } }) {
   }));
 }
 
-beforeEach(() => resetSessionCache());
+beforeEach(() => {
+  resetSessionCache();
+  resetCartCount();
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe("getCart", () => {
@@ -103,5 +117,104 @@ describe("cartErrorKind", () => {
     expect(cartErrorKind(new NetworkError(new TypeError("offline")))).toBe("network");
     expect(cartErrorKind(new Error("nope"))).toBe("other");
     expect(cartErrorKind("text")).toBe("other");
+  });
+});
+
+describe("the header's cart count (sum of quantities)", () => {
+  const threeItems: Cart = { items: [], itemCount: 3, maxQuantityPerLine: 10 };
+
+  it("is unknown until something answers", () => {
+    expect(getCartCount()).toBeUndefined();
+  });
+
+  it("is 0 for a visitor with no session, and asks nothing but the session, creating nothing", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(json(200, { active: false }));
+    await refreshCartCount("en");
+    expect(getCartCount()).toBe(0);
+    expect(calls(spy).map((c) => `${c.method} ${c.url}`)).toEqual(["GET /api/v1/session"]);
+  });
+
+  it("is the cart's item count for a visitor with a session", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(json(200, { active: true, csrfToken: "t" }))
+      .mockResolvedValueOnce(json(200, threeItems));
+    await refreshCartCount("hi");
+    expect(getCartCount()).toBe(3);
+    expect(calls(spy).map((c) => `${c.method} ${c.url}`)).toEqual(["GET /api/v1/session", "GET /api/v1/cart?lang=hi"]);
+  });
+
+  it("stays unknown, without throwing, when the session call fails", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+    await expect(refreshCartCount("en")).resolves.toBeUndefined();
+    expect(getCartCount()).toBeUndefined();
+  });
+
+  it("stays unknown, without throwing, when the cart call fails", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(json(200, { active: true, csrfToken: "t" }))
+      .mockResolvedValueOnce(json(500, { code: "INTERNAL_ERROR", message: "boom" }));
+    await expect(refreshCartCount("en")).resolves.toBeUndefined();
+    expect(getCartCount()).toBeUndefined();
+  });
+
+  it("keeps the last known count when a later refresh fails", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(json(200, threeItems));
+    await getCart("en");
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+    await refreshCartCount("en");
+    expect(getCartCount()).toBe(3);
+  });
+
+  it("follows every successful add, change and remove, and reading the cart", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(started("t"))
+      .mockResolvedValueOnce(json(200, { ...cart, itemCount: 2 }))
+      .mockResolvedValueOnce(json(200, { ...cart, itemCount: 5 }))
+      .mockResolvedValueOnce(json(200, { ...cart, itemCount: 4 }))
+      .mockResolvedValueOnce(json(200, { ...cart, itemCount: 7 }));
+    await addToCart(1, 2, "en");
+    expect(getCartCount()).toBe(2);
+    await setCartQuantity(1, 5, "en");
+    expect(getCartCount()).toBe(5);
+    await removeCartItem(2, "en");
+    expect(getCartCount()).toBe(4);
+    await getCart("en");
+    expect(getCartCount()).toBe(7);
+  });
+
+  it("is not changed by a refused change", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(json(200, threeItems));
+    await getCart("en");
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(started("t"))
+      .mockResolvedValueOnce(json(409, { code: "INSUFFICIENT_STOCK", message: "no" }));
+    await expect(addToCart(1, 9, "en")).rejects.toMatchObject({ code: "INSUFFICIENT_STOCK" });
+    expect(getCartCount()).toBe(3);
+  });
+
+  it("does not let a slow, older refresh overwrite a newer answer", async () => {
+    let finishSession!: (r: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      if (String(input) === "/api/v1/session") return new Promise<Response>((resolve) => (finishSession = resolve));
+      return Promise.resolve(json(200, { ...cart, itemCount: 1 }));
+    });
+    const refreshing = refreshCartCount("en"); // waits for the session answer
+    await getCart("en"); // a newer answer arrives first: 1 item
+    finishSession(json(200, { active: false }));
+    await refreshing; // would say 0, but is older
+    expect(getCartCount()).toBe(1);
+  });
+
+  it("tells listeners only when the count changes, and stops after they unsubscribe", async () => {
+    const listener = vi.fn();
+    const stop = subscribeToCartCount(listener);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(200, threeItems));
+    await getCart("en");
+    await getCart("en"); // same count: no notice
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
+    resetCartCount();
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

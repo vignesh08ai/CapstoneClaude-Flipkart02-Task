@@ -37,7 +37,7 @@ class CartRepository {
 				LEFT JOIN product_translation t ON t.product_id = p.id AND t.locale = :lang
 				LEFT JOIN LATERAL (
 				    SELECT pi.url, pi.alt FROM product_image pi
-				    WHERE pi.product_id = p.id
+				    WHERE pi.product_id = p.id AND (pi.variant_id IS NULL OR pi.variant_id = v.id)
 				    ORDER BY (pi.variant_id IS DISTINCT FROM v.id), pi.position, pi.id
 				    LIMIT 1
 				) img ON true

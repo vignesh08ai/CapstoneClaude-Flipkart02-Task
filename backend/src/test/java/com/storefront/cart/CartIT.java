@@ -120,6 +120,17 @@ class CartIT extends StandardCatalogueTest {
 	}
 
 	@Test
+	void aLineShowsItsOwnVariantImageOrTheSharedOneNeverAnotherVariantsImage() throws Exception {
+		Shopper s = shopper();
+		add(s, variant("P1-L"), 1).andExpect(status().isOk())
+			// P1-L has no pictures of its own; P1-M has two. It must get the shared first picture.
+			.andExpect(jsonPath("$.items[0].imageUrl").value("https://img.test/P1-1.png"))
+			.andExpect(jsonPath("$.items[0].imageAlt").value("Urbanwave Classic T-Shirt - image 1"));
+		add(s, variant("P1-M"), 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[?(@.sku == 'P1-M')].imageUrl").value("https://img.test/P1-M-1.png"));
+	}
+
+	@Test
 	void theCartShowsCatalogueUnitPriceAndQuantityTimesPriceButNoTotals() throws Exception {
 		Shopper s = shopper();
 		add(s, variant("P1-M"), 3).andExpect(status().isOk())
@@ -132,7 +143,7 @@ class CartIT extends StandardCatalogueTest {
 			.andExpect(jsonPath("$.items[0].linePricePaise").value(149700))
 			.andExpect(jsonPath("$.items[0].available").doesNotExist()) // exact stock is never revealed
 			.andExpect(jsonPath("$.items[0].maxQuantity").value(10))
-			.andExpect(jsonPath("$.items[0].imageUrl").value("https://img.test/P1-1.png"))
+			.andExpect(jsonPath("$.items[0].imageUrl").value("https://img.test/P1-M-1.png"))
 			.andExpect(jsonPath("$.items[0].stockIssue").doesNotExist())
 			.andExpect(jsonPath("$.itemCount").value(3))
 			// pricing rules are on hold: nothing that looks like a payable amount

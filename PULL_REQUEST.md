@@ -1,121 +1,128 @@
-# Guest cart (T17): add to cart works, with a minimal cart page
+# Per-variant pictures and the cart item count in the header
 
-Base: `change/product-detail-page` (PR 3, still open), which is based on
-`change/search-results-page` (PR 2, still open), which is based on
-`feature/storefront-foundation` (PR 1, still open). This is a **stacked PR**
-(PR 4 of 4): it contains only the cart change and must be merged after PRs 1 to 3.
-Head: `change/guest-cart`.
+Base: `change/guest-cart` (PR 4, still open), which is based on
+`change/product-detail-page` (PR 3), which is based on
+`change/search-results-page` (PR 2), which is based on
+`feature/storefront-foundation` (PR 1). All are still open and none is merged.
+This is a **stacked PR** (PR 5): it contains only this change and must be merged
+after PRs 1 to 4. Head: `change/variant-images-cart-count`.
 
 ## Summary
 
-This builds task T17 (FR-2.1, FR-2.3, FR-2.4) end to end, and the part of the
-frontend cart screen (T19) that needs no pricing rules. Backend: a guest cart
-stored in PostgreSQL against the guest session (migration V4), with
-`GET /api/v1/cart`, `POST /api/v1/cart/items`,
-`PATCH /api/v1/cart/items/{variantId}`, `DELETE /api/v1/cart/items/{variantId}`
-and `DELETE /api/v1/cart`. Quantity is limited to stock and to 10 per variant,
-a cart holds at most 50 variants, a refused change leaves the cart unchanged, a
-sold-out variant cannot be added (FR-1.6), adding the same variant again
-increases its line atomically, and one guest can never reach another's cart.
-The cart is removed with its session (30 days after the last visit). Frontend:
-Add to cart now works on the product page for in-stock variants (still disabled,
-with the reason, for sold-out ones), there is a Cart link in the header, and a
-cart page at `/en/cart` and `/hi/cart` with lines, quantity change, remove,
-stock-limit messages and empty, loading and error states.
+Two small fixes, one change.
 
-**Pricing is on hold (T15, T15a) and was not built:** no total, subtotal,
-delivery charge, discount or coupon, in the API or on the page. Each line shows
-only the catalogue unit price and quantity x price, in integer paise, and the page
-says that delivery charges, discounts and coupons are added later.
+1. **Pictures follow the chosen variant (completes FR-1.5, D-28).**
+   `GET /api/v1/products/{id}` now returns every picture with a `variantId`
+   (`null` = shared by all variants). The product page shows the chosen variant's
+   own pictures and falls back to the shared ones when it has none; it never shows
+   another variant's. The seed gives each variant of a product sold in more than one
+   colour two pictures of its own (1,597 of the 2,490 variants); the importer reads an
+   optional `images` column in `variants.tsv` with the same validation and the same
+   file, line and column errors. Migration V5 keeps the search thumbnail a shared
+   picture. While there: a cart line could show *another* variant's picture when its
+   own variant had none; it now picks only its own or a shared one.
+2. **Item count in the header (FR-2.11, D-27).** The Cart link shows the number of
+   items, counted as the **sum of quantities**, in English and Hindi, with the accessible
+   name "Cart, 3 items" / "कार्ट, 3 वस्तुएँ". It is read in the browser after the page loads
+   (the pages stay built ahead of time; the layout keeps `revalidate = 86400` and the
+   server HTML always says just "Cart"). The browser first asks `GET /api/v1/session`
+   (which never creates a session): a guest with no session sees no number, costs no cart
+   request and gets no session or cookie. A small shared store in `src/lib/cart.ts` is
+   updated by every successful add, change, remove and cart read, so the number changes
+   without a reload. If the cart cannot be read, the number is left out and the header keeps
+   working.
+3. **Tab titles (D-29).** The cart page is titled "Your cart" / "आपका कार्ट" and the product
+   page with the product's name (escaped), each followed by the site name. This was cheap:
+   the cart title needs no data and the product page is already rendered on every request,
+   so no cached page became uncached.
 
 ## Changes Made
 
 ### Documents
 
-- `design-review.md` - new decisions D-24 (limits: 10 per line, 50 lines, no stock reservation, expiry with the session, no exact stock in the cart), D-25 (a refused change leaves the cart unchanged; reads do not change data; add is not idempotent, set is) and D-26 (cart screen runs in the browser and needs JavaScript; no totals; no header count).
-- `architecture.md` - Cart row (built versus on hold), ER diagram (`CART_ITEM`), a paragraph after section 6.1, web frontend and product page rows.
-- `impl-plan.md` - T17 Done; T19 Partial with exactly what was and was not built; T14 note; track C; risk row; test counts.
-- `README.md` - new "Guest cart" section with the endpoints, the frontend bullets, decisions range D-1 to D-26.
-- `backend/docs/migrations.md` - list of migrations including V4, and the `TRUNCATE ... CASCADE` note.
-- `CHANGELOG.md` - Added (cart) and Changed (fractional numbers rejected; endpoint check).
-- `requirements.md` - not changed. FR-2.1, FR-2.3, FR-2.4 and FR-1.6 already say what was built; the 10 and 50 limits are recorded in D-24 as guesses for the owner to confirm.
+- `requirements.md` - FR-1.5 now says which pictures a variant shows; new FR-2.11 (header count).
+- `design-review.md` - new decisions D-27 (count = sum of quantities, read in the browser, session asked first), D-28 (picture shape, fallback, seed, importer column, V5, cart fix) and D-29 (tab titles); D-23 and D-26 now point to the decisions that replace their picture and header-count sentences.
+- `architecture.md` - product page paragraph, new header-count paragraph, web frontend row.
+- `impl-plan.md` - T14 (FR-1.5 fully met), T19 (header count), test counts.
+- `README.md` - product page bullet, cart bullet, the `variantId` field, the `images` column of `variants.tsv`, number of decisions (D-1 to D-29).
+- `backend/docs/migrations.md` - V5.
+- `CHANGELOG.md` - Added and Changed.
 - `code-review.md` - not changed (no review findings were fixed).
 - `verification-report.md` - republished by the suite.
 - `PULL_REQUEST.md` - this description.
 
 ### Backend code
 
-- `backend/src/main/resources/db/migration/V4__guest_cart.sql` (new) - `cart` (key: session id) and `cart_item` (key: session id and variant id), both `ON DELETE CASCADE`, quantity must be positive. New tables only.
-- `backend/src/main/java/com/storefront/cart/` (new) - `CartController`, `CartService`, `CartRepository` (JdbcClient), `CartResponse`. The add is one `INSERT ... ON CONFLICT DO UPDATE ... WHERE` statement that enforces stock and the line limit.
-- `backend/src/main/resources/application.properties` - `spring.jackson.deserialization.accept-float-as-int=false`: found by the new fuzz test, a quantity of `1.5` was silently accepted as 1.
-- `backend/src/test/.../session/*IT.java` (four files) - `TRUNCATE guest_session CASCADE`, because the new tables reference it.
+- `backend/src/main/resources/db/migration/V5__variant_images.sql` (new) - recreates the `product_summary` view (same columns) so its thumbnail uses shared pictures only, and adds a partial index on `product_image.variant_id`. No new column: `variant_id` has existed since V2. V2 to V4 are untouched.
+- `ProductDetailResponse.java`, `ProductDetailRepository.java` - `Image` has `variantId`.
+- `CatalogueImporter.java` - optional `images` column in `variants.tsv` (same checks as products: valid address, at most 10), replaced as a set per variant, alt text "Title - Colour Size - image n".
+- `CartRepository.java` - a line's picture is its own variant's or a shared one, never another variant's.
+- `backend/tools/GenerateSeed.java` and `backend/src/main/resources/seed/variants.tsv` - regenerated deterministically (products and translations files are byte-identical; counts stay 504 products, 2,490 variants, 504 translations).
 
 ### Frontend code
 
-- `frontend/src/lib/cart.ts` (new) - cart client built on `session.ts` (browser only, session started on first write, CSRF header, one retry when the session is stale).
-- `frontend/src/components/CartView.tsx`, `AddToCartButton.tsx` and `frontend/src/app/[locale]/cart/page.tsx` (new); `ProductDetailView.tsx` uses the button; `Header.tsx` has the Cart link.
-- `frontend/messages/en.json`, `hi.json` - new `Cart` strings and product strings; the "coming soon" text is removed. Hindi is a draft and needs human review (D-14).
-- `frontend/src/app/globals.css` - cart styles.
-
-### Verification tooling
-
-- `verify/docs/verify-docs.mjs` - the endpoint check was legitimately stale: it knew only the products and session controllers, so it now also reads `CartController` and matches whole addresses (before, `DELETE /api/v1/cart/items/{id}` would have counted as documenting `DELETE /api/v1/cart`). Checks were not weakened.
-- `verify/docs/selftest.mjs` - two new situations (a cart endpoint the README forgot; a cart endpoint no controller serves); 41 in total, was 39.
+- `src/lib/catalogue.ts` - `ProductImage` with `variantId`, `imagesForVariant`; `ProductDetailView.tsx` uses it.
+- `src/lib/cart.ts` - the shared count store (`getCartCount`, `subscribeToCartCount`, `refreshCartCount`, `resetCartCount`); every successful cart answer publishes the count.
+- `src/components/CartLink.tsx` (new), `Header.tsx`, `messages/en.json`, `messages/hi.json`, `globals.css` - the count and its accessible name.
+- `src/app/[locale]/cart/page.tsx`, `src/app/[locale]/products/[id]/page.tsx` - `generateMetadata`.
 
 ### Tests
 
-- `backend/src/test/java/com/storefront/cart/CartIT.java` (new, 34 tests): empty cart; price and quantity x price and no total fields; Hindi titles; no-store; order of lines; 401 and 403 on every call; add increases one line; unknown variant 404; sold-out 409; stock limit refused with the cart unchanged; limit of 10; 50-line cap; stock that drops after adding; set, repeat and refuse; remove (also a missing line); empty cart; **two sessions cannot see or change each other's carts**; **24 bad bodies** (wrong types, zero, negative, fractional, huge, SQL text, null, arrays) and bad addresses; **simultaneous adds to one line** (12 threads at a stock of 3: exactly 3 succeed), simultaneous adds that all fit, shoppers competing for the same stock, simultaneous first adds from one session; expired session; **cleanup of expired sessions removes their carts**; ending a session deletes the cart; a deleted variant leaves the cart; schema rules.
-- `backend/src/test/java/com/storefront/RequirementsAcceptanceIT.java` - one new test that runs FR-1.6, FR-2.1 and FR-2.4 against **every variant of the real seed** (sold-out variants are refused; each other variant accepts the most that fits and refuses one more, leaving the cart unchanged).
-- `frontend/src/lib/cart.test.ts` (new) and `frontend/src/components/cart.test.tsx` (new, 39 tests): loading, empty, error and retry, quantity change with focus kept and announcement, the stock-limit and line-limit messages, refusals in plain words, remove with focus moved to the heading, ignoring a second click while busy, Hindi, axe checks (English and Hindi, every state), the Add to cart button (success, double click, sold-out, each refusal, network error), no session created by looking. Header and product page tests updated.
-- `frontend/scripts/smoke.mjs` - 14 new checks (86 in total, was 72) with a stand-in cart backend: refused without a cookie, CSRF, add, stock limit, change, remove through the proxy; cart pages in both languages; Add to cart enabled.
+- Backend (249 tests, was 241): `ProductDetailIT` (every picture names its variant, shared first, none for a variant without pictures, search thumbnail still shared), `CartIT` (own picture or shared, never another variant's), `CatalogueImporterIT` (seed: every multi-colour variant has its own pictures, one picture set per colour, one-colour products have none, thumbnails shared), `CatalogueImportValidationIT` (bad address with file, line and column, more than 10, saved and replaced as a set, optional column), `CatalogueFixture`.
+- Frontend (324 tests in 17 files, was 284): `cart.test.ts` (count store: guest, session, both failures, kept after a failed refresh, follows add/change/remove/read, refusal leaves it, older answer cannot overwrite newer, listeners), `cart-link.test.tsx` (new: "Cart, 3 items", singular, Hindi, guest creates nothing and asks nothing but the session, empty, network and server failure, updates after add from the product page, change and remove, failed add, server HTML is plain "Cart", axe in English and Hindi), `product-detail.test.tsx` (own pictures, default variant, fallback, older API, placeholder, axe in Hindi), `catalogue.test.ts`, `pages.test.tsx` (tab titles in both languages, escaping, no backend call for a bad id, backend failure).
+- `frontend/scripts/smoke.mjs` - 97 checks (was 86): stand-in backend returns per-variant pictures and `GET /api/v1/session`; checks the right pictures per `?variant=`, the fallback, tab titles in both languages and the escaped title, no count in the shared HTML, and that asking for the session creates nothing.
 
 ## Test Evidence
 
-Run with `node run-all.mjs` in `verify/` on the working tree of this branch
-before the commit (dev servers stopped first). Logs: `verify/reports/logs/`.
-Result: **15 of 15 steps passed.**
+Run with `node run-all.mjs --publish` in `verify/` on the working tree of this
+branch before the commit (dev servers stopped first, ports 8080 and 3100 confirmed
+free). Logs: `verify/reports/logs/`. Result: **15 of 15 steps passed.**
 
 ```text
-Backend:   Tests run: 241, Failures: 0, Errors: 0, Skipped: 0   (was 206)
-           All coverage checks have been met. (97.5% lines, 87.6% branches; gate 95% / 84%)
-Frontend:  Test Files  16 passed (16)
-           Tests  284 passed (284)   (was 227)
-           Statements 99.73%, Branches 98.55%, Functions 100%, Lines 99.69%
+Backend:   Tests run: 249, Failures: 0, Errors: 0, Skipped: 0   (was 241)
+           All coverage checks have been met. (97.7% lines, 87.7% branches; gate 95% / 84%)
+Frontend:  Test Files  17 passed (17)
+           Tests  324 passed (324)   (was 284)
+           Statements 99.76%, Branches 98.62%, Functions 100%, Lines 99.72%
            (gate 97 lines / 95 functions / 92 branches / 97 statements)
-Smoke:     All smoke checks passed. (86 checks, was 72)
+Smoke:     All smoke checks passed. (97 checks, was 86)
 Scans:     npm audit: found 0 vulnerabilities; OSV: no known vulnerabilities in 130 dependencies
 Documents: 39 checks passed, 0 failed; 9 diagrams, 0 invalid; self-test passed (41 situations)
 ```
 
-After the suite, the dev backend and frontend were restarted and the cart was
-used through the frontend proxy on port 3100 (add, view, change quantity, stock
-limit, remove); see the final report of the change.
+No coverage gate was lowered and no check or self-test was changed.
+
+After the suite the dev backend and frontend were restarted and used live (real
+backend, real `/api` proxy on port 3100):
+
+- Product 1 (a kurta in three colours): `?variant=3` renders the "Blue" pictures, `?variant=1` the "White" ones and `?variant=2` the "Maroon" ones; the tab title is the product name followed by "| Storefront"; `/hi/cart` is titled "आपका कार्ट | Storefront".
+- `GET /api/v1/session` without a cookie answers `{"active":false}` and sets no cookie; a cart read without a session is refused (401), so nothing is created by looking.
+- After creating a session, adding variant 3 twice gave `itemCount` 2, adding variant 1 gave 3, setting variant 3 to 4 gave 5, removing variant 1 gave 4 (sum of quantities), and the cart line for variant 3 showed its own Blue picture.
 
 ## Known Limitations
 
-- **Stacked PR.** PRs 1 to 3 are not merged; merge them first, then retarget this PR to `main`.
-- **No totals, discounts, delivery charge or coupons** (T15, T15a on hold). FR-2.2 and FR-2.5 to FR-2.10 are not built. T19 is only partly built: not built are % off per line, coupon entry, per-shipment delivery charge, and totals.
-- **The limits of 10 per variant and 50 variants per cart are guesses** (D-24) for the owner to confirm. They are constants in `CartService` and shown to the page by the API.
-- **A refused change is refused, not adjusted** (D-25). Clamping to the stock instead is a small change if preferred.
-- **The cart does not reserve stock.** Two guests can hold the last unit; the order flow (T23, not built) must re-check and refuse.
-- **The 50-line cap is a soft limit** under heavy simultaneous adds from one session: it is checked before the insert, not inside it, so a few more than 50 are possible. The stock and per-line limits are exact.
-- **Add to cart and the cart page need JavaScript** (D-26), because the cart belongs to the session cookie. The cart page starts with "Loading your cart".
-- **No item count in the header**, only a Cart link (D-26).
-- **A removed line cannot be undone**, and there is no "empty cart" button on the page (the API has one).
-- **The cart page has no browser tab title of its own.**
-- **Hindi text** is a draft and needs a native review (D-14).
-- **Colour contrast** and the look on real phones are not machine-checked (T38).
-- The cart is only tested against embedded PostgreSQL and a stand-in backend in the browser tests; CI has not run on GitHub yet and Docker is not installed (as in PRs 1 to 3).
+- **Stacked PR.** PRs 1 to 4 are not merged; merge them first, then retarget this PR to `main`.
+- **The header count in a real browser was not seen.** Without a browser I could check the API through the real proxy and the component in jsdom (including server HTML, axe, Hindi and failures), not the rendered badge on screen, hydration in a real browser, or its colour contrast (T38).
+- **The count is read once per full page load, and after each change made in this tab.** A second open tab shows the new number only after its own reload or its own change.
+- **A guest with no session costs one extra read per full page load** (`GET /api/v1/session`); a visitor with a session costs two.
+- **The seed repeats a picture for each size of a colour** (one row per variant, the same address). The product API response is therefore larger for multi-colour products (about 27 picture rows for a 12-variant product). Sorting and de-duplicating by colour is possible later; the real catalogue decides which variants really have their own pictures.
+- **Picture order in the API** is by position, so shared and variant pictures are interleaved; the page filters by variant, so this is invisible on the page.
+- **The cart line shows only the first picture** of its variant (as before for the product).
+- A re-import of `products.tsv` without `variants.tsv` having an `images` column removes variant pictures (pictures are replaced as a set).
+- Tab titles are not set for the search page (not asked for).
+- **Hindi text** (the new "Cart, N items" wording) is a draft and needs a native review (D-14).
+- **Pricing is still on hold** (T15, T15a): no totals, delivery charge, discount or coupon. The 10 per line and 50 per cart limits remain guesses for the owner to confirm (D-24).
+- CI has not run on GitHub yet and Docker is not installed (as in PRs 1 to 4). `npm audit` for the verification tooling reports 4 low-severity findings; the gate is moderate or worse and it passes.
 
 ## Reviewer Checklist
 
-- [ ] Add to cart on `/en/products/{id}` adds one item and announces it with a link to the cart; a sold-out variant stays disabled with the reason.
-- [ ] `/en/cart` and `/hi/cart` show lines with unit price and quantity x price, and no total.
-- [ ] Quantity changes and remove work with the keyboard; at the stock limit the + button is inactive and says why.
-- [ ] A second browser (or private window) has its own empty cart.
-- [ ] `curl` without the cookie gets 401, without `X-CSRF-Token` gets 403.
+- [ ] On a product with several colours (for example `/en/products/1`), choosing another colour changes the pictures; a variant without pictures of its own shows the shared ones.
+- [ ] `GET /api/v1/products/1` lists each picture with a `variantId` (`null` for shared).
+- [ ] A first-time visitor sees "Cart" with no number, and the browser gets no cookie; after adding an item the link reads "Cart, 1 item" with no reload; after removing it, "Cart" again.
+- [ ] In Hindi the link reads "कार्ट, N वस्तुएँ" and a screen reader announces the count once.
+- [ ] Stop the backend: the header still renders, with no number.
+- [ ] `/en/cart`, `/hi/cart` and a product page have a browser tab title.
 - [ ] Coverage gates were not lowered; `node run-all.mjs` in `verify/` gives 15 of 15.
-- [ ] Documents agree: FR-2.1, FR-2.3, FR-2.4, D-24 to D-26, T17, T19.
-- [ ] Decide on the 10 and 50 limits and on refuse versus clamp.
+- [ ] Documents agree: FR-1.5, FR-2.11, D-27 to D-29, T14, T19, migration V5.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

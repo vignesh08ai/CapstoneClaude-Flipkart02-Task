@@ -29,3 +29,4 @@ Amounts are `BIGINT` paise. Never `NUMERIC` or floating point.
 | V2 | `V2__catalogue.sql` | Catalogue: categories, brands, sellers, products, variants, inventory, images, search indexes |
 | V3 | `V3__guest_session.sql` | Guest sessions |
 | V4 | `V4__guest_cart.sql` | Guest cart: `cart` (one row per session) and `cart_item` (one row per variant). New tables only; both are deleted by `ON DELETE CASCADE` when their session or variant is deleted, so a cart can never outlive its session. A test that empties `guest_session` must use `TRUNCATE guest_session CASCADE` now |
+| V5 | `V5__variant_images.sql` | Per-variant pictures (FR-1.5, D-28). No new column (`product_image.variant_id` exists since V2): recreates the `product_summary` view, same columns, so the search thumbnail is always a shared picture, and adds a partial index on `variant_id`. Safe for the previous application version |

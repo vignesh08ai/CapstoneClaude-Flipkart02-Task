@@ -2,7 +2,7 @@ import { useLocale, useTranslations } from "next-intl";
 import Image from "next/image";
 import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
-import { isShowableImage, pickVariant, type ProductDetail, type ProductVariant } from "@/lib/catalogue";
+import { imagesForVariant, isShowableImage, pickVariant, type ProductDetail, type ProductVariant } from "@/lib/catalogue";
 import { formatPaise } from "@/lib/money";
 import AddToCartButton from "./AddToCartButton";
 
@@ -41,7 +41,7 @@ export default function ProductDetailView({ product, productId, variantId }: Pro
   }
 
   const variant = pickVariant(product.variants, variantId);
-  const showable = product.images.filter((i) => isShowableImage(i.url));
+  const showable = imagesForVariant(product.images, variant?.id).filter((i) => isShowableImage(i.url));
   const discounted = variant !== undefined && variant.discountPercent > 0 && variant.mrpPaise > variant.pricePaise;
   const choices = product.variants.filter((v) => variantLabel(v));
 

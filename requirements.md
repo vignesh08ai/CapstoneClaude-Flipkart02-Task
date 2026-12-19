@@ -24,13 +24,14 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 - **FR-1.2** Results can be filtered by category, price range (₹), brand and customer rating, and sorted (relevance, price, rating, newest); filters can be combined and cleared. The choices are kept in the page address, so a filtered page can be shared and works without JavaScript.
 - **FR-1.3** Results show an empty-state message when nothing matches, and a plain-language message with a retry link when the shop's server cannot be reached.
 - **FR-1.4** The product detail page shows images, price, stock availability, variant selectors (size/colour), key specifications and seller info.
-- **FR-1.5** Selecting a variant updates price, images and stock availability for that variant.
+- **FR-1.5** Selecting a variant updates price, images and stock availability for that variant. A variant with pictures of its own shows only those; a variant without any shows the pictures shared by all variants.
 - **FR-1.6** Out-of-stock variants are clearly marked and cannot be added to cart.
 
 ### 2.2 Cart
 
 - **FR-2.1** Guests can add items, change quantities and remove items.
 - **FR-2.2** The cart shows real-time subtotal, discounts and estimated delivery charges, recalculated on every change.
+- **FR-2.11** The Cart link in the page header shows how many items are in the cart (the sum of the quantities) once there are any, in English and Hindi, and its accessible name includes the number (for example "Cart, 3 items"). It changes when the guest adds, changes or removes an item, without reloading the page. A visitor with no session sees no number and no session is created by looking. If the cart cannot be read the number is simply left out.
 - **FR-2.3** The cart is stored on the server against the guest session, so it survives page reloads and browser restarts. It is removed after 30 days without a visit. Clearing cookies or switching device starts an empty cart.
 - **FR-2.4** Quantity is limited to available stock; the user is told when the limit is reached.
 - **FR-2.5 Product discount.** Each variant has a list price (MRP) and a selling price. The difference is shown as "% off" and is always applied.

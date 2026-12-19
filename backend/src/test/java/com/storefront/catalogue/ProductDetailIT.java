@@ -35,9 +35,32 @@ class ProductDetailIT extends StandardCatalogueTest {
 			.andExpect(jsonPath("$.ratingCount").value(100))
 			.andExpect(jsonPath("$.returnWindowDays").value(15))
 			.andExpect(jsonPath("$.returnable").value(true))
-			.andExpect(jsonPath("$.images", hasSize(2)))
+			.andExpect(jsonPath("$.images", hasSize(4)))
 			.andExpect(jsonPath("$.images[0].url").value("https://img.test/P1-1.png"))
 			.andExpect(jsonPath("$.images[0].alt").isNotEmpty());
+	}
+
+	@Test
+	void everyImageSaysWhichVariantItBelongsTo() throws Exception {
+		long m = jdbc.sql("SELECT id FROM variant WHERE sku = 'P1-M'").query(Long.class).single();
+		// shared pictures first (variantId null = every variant), then the pictures of P1-M only
+		detail("P1", "").andExpect(jsonPath("$.images[?(@.variantId == null)].url")
+				.value(contains("https://img.test/P1-1.png", "https://img.test/P1-2.png")))
+			.andExpect(jsonPath("$.images[?(@.variantId == " + m + ")].url")
+				.value(contains("https://img.test/P1-M-1.png", "https://img.test/P1-M-2.png")))
+			.andExpect(jsonPath("$.images[?(@.variantId == " + m + ")].alt").value(contains(
+					"Urbanwave Classic T-Shirt - Black M - image 1", "Urbanwave Classic T-Shirt - Black M - image 2")));
+		// P1-L has none of its own: nothing in the list names it, so the page falls back to the shared pictures
+		long l = jdbc.sql("SELECT id FROM variant WHERE sku = 'P1-L'").query(Long.class).single();
+		detail("P1", "").andExpect(jsonPath("$.images[?(@.variantId == " + l + ")]").isEmpty());
+		// a product with no variant pictures still lists only shared ones
+		detail("P2", "").andExpect(jsonPath("$.images[?(@.variantId != null)]").isEmpty());
+	}
+
+	@Test
+	void searchThumbnailIsStillASharedPicture() throws Exception {
+		mvc.perform(get("/api/v1/products").param("q", "Classic T-Shirt"))
+			.andExpect(jsonPath("$.items[0].imageUrl").value("https://img.test/P1-1.png"));
 	}
 
 	@Test
