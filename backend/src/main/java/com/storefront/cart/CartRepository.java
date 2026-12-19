@@ -7,7 +7,6 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import com.storefront.cart.CartResponse.Line;
 import com.storefront.cart.CartResponse.StockIssue;
 
 /** All cart SQL. Every statement is scoped by the session id, so one guest can never reach another's lines (NFR-8b). */
@@ -18,21 +17,28 @@ class CartRepository {
 	record Facts(boolean variantExists, int available, int currentQuantity, boolean lineExists) {
 	}
 
+	/** One cart line as stored, with its seller, before pricing. */
+	record Row(long variantId, long productId, String title, String sku, String size, String colour, String imageUrl,
+			String imageAlt, long unitPricePaise, long mrpPaise, int quantity, long sellerId, String sellerName,
+			int maxQuantity, StockIssue stockIssue) {
+	}
+
 	private final JdbcClient jdbc;
 
 	CartRepository(JdbcClient jdbc) {
 		this.jdbc = jdbc;
 	}
 
-	List<Line> lines(UUID sessionId, String lang, int maxPerLine) {
+	List<Row> lines(UUID sessionId, String lang, int maxPerLine) {
 		return jdbc.sql("""
 				SELECT ci.variant_id, p.id AS product_id, COALESCE(t.title, p.title) AS title,
 				       v.sku, v.size, v.colour, v.price_paise, v.mrp_paise, ci.quantity,
 				       COALESCE(i.available, 0) AS available,
-				       img.url AS image_url, img.alt AS image_alt
+				       img.url AS image_url, img.alt AS image_alt, p.seller_id, s.name AS seller_name
 				FROM cart_item ci
 				JOIN variant v ON v.id = ci.variant_id
 				JOIN product p ON p.id = v.product_id
+				JOIN seller s ON s.id = p.seller_id
 				LEFT JOIN inventory i ON i.variant_id = v.id
 				LEFT JOIN product_translation t ON t.product_id = p.id AND t.locale = :lang
 				LEFT JOIN LATERAL (
@@ -51,10 +57,10 @@ class CartRepository {
 				int quantity = rs.getInt("quantity");
 				long price = rs.getLong("price_paise");
 				StockIssue issue = available == 0 ? StockIssue.OUT_OF_STOCK : quantity > available ? StockIssue.REDUCED : null;
-				return new Line(rs.getLong("variant_id"), rs.getLong("product_id"), rs.getString("title"),
+				return new Row(rs.getLong("variant_id"), rs.getLong("product_id"), rs.getString("title"),
 						rs.getString("sku"), rs.getString("size"), rs.getString("colour"), rs.getString("image_url"),
-						rs.getString("image_alt"), price, rs.getLong("mrp_paise"), quantity,
-						Math.multiplyExact(price, (long) quantity), Math.min(available, maxPerLine), issue);
+						rs.getString("image_alt"), price, rs.getLong("mrp_paise"), quantity, rs.getLong("seller_id"),
+						rs.getString("seller_name"), Math.min(available, maxPerLine), issue);
 			})
 			.list();
 	}

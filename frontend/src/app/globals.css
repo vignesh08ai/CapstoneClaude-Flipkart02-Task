@@ -632,3 +632,81 @@ a {
 .cart-line-note {
   font-weight: 600;
 }
+
+/* ---- cart pricing (T15, T15a, T19) ---- */
+
+.cart-shipment {
+  margin: var(--space) 0;
+  padding: 0 var(--space) var(--space);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.cart-shipment > h2 {
+  font-size: 1.1rem;
+}
+
+.shipment-delivery {
+  margin: var(--space) 0 0;
+}
+
+.cart-coupon,
+.cart-summary {
+  margin: var(--space) 0;
+  padding: 0 var(--space) var(--space);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.coupon-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.coupon-form input {
+  min-height: var(--tap);
+  padding: 0 0.75rem;
+  font: inherit;
+  border: 1px solid var(--text);
+  border-radius: var(--radius);
+}
+
+.coupon-form button {
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding: 0 1rem;
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.coupon-form p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.cart-summary dl {
+  margin: 0;
+}
+
+.cart-summary dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space);
+  padding: 0.35rem 0;
+}
+
+.cart-summary dt,
+.cart-summary dd {
+  margin: 0;
+}
+
+.cart-summary .summary-total {
+  margin-top: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  font-weight: 700;
+  font-size: 1.15rem;
+}

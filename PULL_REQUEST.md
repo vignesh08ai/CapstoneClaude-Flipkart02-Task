@@ -1,128 +1,129 @@
-# Per-variant pictures and the cart item count in the header
+# Pricing, coupons and the priced cart screen (T15, T15a, T19)
 
-Base: `change/guest-cart` (PR 4, still open), which is based on
-`change/product-detail-page` (PR 3), which is based on
-`change/search-results-page` (PR 2), which is based on
-`feature/storefront-foundation` (PR 1). All are still open and none is merged.
-This is a **stacked PR** (PR 5): it contains only this change and must be merged
-after PRs 1 to 4. Head: `change/variant-images-cart-count`.
+Base: `change/variant-images-cart-count` (PR 5, still open), which is based on
+`change/guest-cart` (PR 4), `change/product-detail-page` (PR 3),
+`change/search-results-page` (PR 2) and `feature/storefront-foundation` (PR 1).
+All are still open and none is merged. This is a **stacked PR** (PR 6): it contains
+only this change and must be merged after PRs 1 to 5. Head: `change/pricing-coupons`.
 
 ## Summary
 
-Two small fixes, one change.
+The owner lifted the hold on pricing. This change builds the rules already decided in
+`requirements.md` (FR-2.2, FR-2.5 to FR-2.10) and finishes the pricing part of the cart screen.
 
-1. **Pictures follow the chosen variant (completes FR-1.5, D-28).**
-   `GET /api/v1/products/{id}` now returns every picture with a `variantId`
-   (`null` = shared by all variants). The product page shows the chosen variant's
-   own pictures and falls back to the shared ones when it has none; it never shows
-   another variant's. The seed gives each variant of a product sold in more than one
-   colour two pictures of its own (1,597 of the 2,490 variants); the importer reads an
-   optional `images` column in `variants.tsv` with the same validation and the same
-   file, line and column errors. Migration V5 keeps the search thumbnail a shared
-   picture. While there: a cart line could show *another* variant's picture when its
-   own variant had none; it now picks only its own or a shared one.
-2. **Item count in the header (FR-2.11, D-27).** The Cart link shows the number of
-   items, counted as the **sum of quantities**, in English and Hindi, with the accessible
-   name "Cart, 3 items" / "कार्ट, 3 वस्तुएँ". It is read in the browser after the page loads
-   (the pages stay built ahead of time; the layout keeps `revalidate = 86400` and the
-   server HTML always says just "Cart"). The browser first asks `GET /api/v1/session`
-   (which never creates a session): a guest with no session sees no number, costs no cart
-   request and gets no session or cookie. A small shared store in `src/lib/cart.ts` is
-   updated by every successful add, change, remove and cart read, so the number changes
-   without a reload. If the cart cannot be read, the number is left out and the header keeps
-   working.
-3. **Tab titles (D-29).** The cart page is titled "Your cart" / "आपका कार्ट" and the product
-   page with the product's name (escaped), each followed by the site name. This was cheap:
-   the cart title needs no data and the product page is already rendered on every request,
-   so no cached page became uncached.
+1. **Pricing (T15).** `GET /api/v1/cart` returns a priced breakdown, in integer paise, calculated again on
+   every read and change: per line the unit price, M.R.P., `percentOff` and quantity x price; **one
+   shipment per seller** with its items value, coupon share, delivery charge (Rs 40, free when the shipment is
+   Rs 500 or more after discounts; exactly 50,000 paise is free, 49,999 is charged) and total; and the
+   cart totals (M.R.P. total, items value, product discount, coupon discount, delivery, grand total).
+   Cash on Delivery adds no fee and totals never go below zero. The arithmetic is a pure module
+   (`com.storefront.pricing.Pricing`, `Discounts.percentOf`, `Discounts.allocate`): no floating point,
+   nearest paisa halves up, largest-remainder sharing so shares always add up exactly (D-30).
+2. **Coupons (T15a).** Migration V6 (`coupon` table, code unique without regard to case; `cart.coupon_id`, one
+   per cart). `POST /api/v1/cart/coupon` applies, `DELETE /api/v1/cart/coupon` removes. Each refusal has its
+   own code and plain reason: `COUPON_NOT_FOUND` (404), `COUPON_NOT_YET_VALID`, `COUPON_EXPIRED`,
+   `COUPON_MIN_ORDER_NOT_MET`, `COUPON_USAGE_LIMIT_REACHED`, `CART_EMPTY` (422). **A coupon is re-checked on every
+   read and change**: when it stops qualifying the cart returns it as `applied: false` with the reason and takes
+   nothing off (D-31). Applying **never raises the usage count**: that happens when an order is placed (T23,
+   D-32), which must re-validate. Applying is **rate limited** to 10 a minute per client address (D-33).
+   Five deterministic sample coupons come with the sample catalogue (D-34), listed in the README.
+3. **Cart screen (T19).** `/en/cart` and `/hi/cart` group lines by seller shipment, show % off and the M.R.P.
+   struck through (with the words "M.R.P." for screen readers), each shipment's delivery charge or "Free
+   delivery" (or how much more is needed), a coupon box (apply, remove, a plain reason for every refusal,
+   live-region announcements, focus moves sensibly), a notice when an applied coupon no longer qualifies, and
+   price details. Every amount goes through `formatPaise`; the page never adds money (D-35). The "delivery and
+   coupons come later" note is gone. The product page never mentioned pricing being on hold, so it is unchanged.
 
 ## Changes Made
 
 ### Documents
 
-- `requirements.md` - FR-1.5 now says which pictures a variant shows; new FR-2.11 (header count).
-- `design-review.md` - new decisions D-27 (count = sum of quantities, read in the browser, session asked first), D-28 (picture shape, fallback, seed, importer column, V5, cart fix) and D-29 (tab titles); D-23 and D-26 now point to the decisions that replace their picture and header-count sentences.
-- `architecture.md` - product page paragraph, new header-count paragraph, web frontend row.
-- `impl-plan.md` - T14 (FR-1.5 fully met), T19 (header count), test counts.
-- `README.md` - product page bullet, cart bullet, the `variantId` field, the `images` column of `variants.tsv`, number of decisions (D-1 to D-29).
-- `backend/docs/migrations.md` - V5.
-- `CHANGELOG.md` - Added and Changed.
-- `code-review.md` - not changed (no review findings were fixed).
+- `requirements.md` - one sentence in FR-2.6: a coupon that stops being valid after the cart changes is shown as not applied, with the reason, and is not charged.
+- `design-review.md` - new decisions D-30 (rounding, sharing, caps, delivery not discounted), D-31 (re-check on every read, eligibility basis), D-32 (usage count at placement only), D-33 (rate limit), D-34 (sample coupons), D-35 (cart screen); D-26 marked as replaced; open item 8 lists what the owner should confirm.
+- `architecture.md` - web frontend, Cart and Pricing rows, data model (coupon applied on cart), cart paragraph, risks, NFR-8a.
+- `impl-plan.md` - T15, T15a and T19 Done; critical-path track C; blocker table and risk row updated; test counts.
+- `README.md` - cart screen bullet, cart endpoints, pricing rules, refusals, rate limit, sample coupon table, number of decisions.
+- `backend/docs/migrations.md` - V6.
+- `CHANGELOG.md` - Added, Changed, Security, Not yet built.
+- `code-review.md` - one stale "pricing on hold" line in a list of outstanding items; no findings were fixed.
 - `verification-report.md` - republished by the suite.
 - `PULL_REQUEST.md` - this description.
 
 ### Backend code
 
-- `backend/src/main/resources/db/migration/V5__variant_images.sql` (new) - recreates the `product_summary` view (same columns) so its thumbnail uses shared pictures only, and adds a partial index on `product_image.variant_id`. No new column: `variant_id` has existed since V2. V2 to V4 are untouched.
-- `ProductDetailResponse.java`, `ProductDetailRepository.java` - `Image` has `variantId`.
-- `CatalogueImporter.java` - optional `images` column in `variants.tsv` (same checks as products: valid address, at most 10), replaced as a set per variant, alt text "Title - Colour Size - image n".
-- `CartRepository.java` - a line's picture is its own variant's or a shared one, never another variant's.
-- `backend/tools/GenerateSeed.java` and `backend/src/main/resources/seed/variants.tsv` - regenerated deterministically (products and translations files are byte-identical; counts stay 504 products, 2,490 variants, 504 translations).
+- `pricing/` (new package): `Pricing` (pure calculation), `Coupon`, `CouponType`, `CouponProblem`, `CouponRules` (pure eligibility), `CouponRepository`, `CouponSeedRunner`.
+- `common/money/Discounts.java` - `percentOf`, `allocate`; `percentOff` is now integer-only (same results).
+- `db/migration/V6__coupons.sql` (new). V1 to V5 untouched.
+- `cart/CartResponse`, `CartRepository`, `CartService`, `CartController` - priced response, coupon apply and remove, seller on each line.
+- `common/ratelimit/RateLimitConfig`, `RateLimitProperties`, `application.properties` - `storefront.rate-limit.coupon-apply-per-minute` (default 10).
 
 ### Frontend code
 
-- `src/lib/catalogue.ts` - `ProductImage` with `variantId`, `imagesForVariant`; `ProductDetailView.tsx` uses it.
-- `src/lib/cart.ts` - the shared count store (`getCartCount`, `subscribeToCartCount`, `refreshCartCount`, `resetCartCount`); every successful cart answer publishes the count.
-- `src/components/CartLink.tsx` (new), `Header.tsx`, `messages/en.json`, `messages/hi.json`, `globals.css` - the count and its accessible name.
-- `src/app/[locale]/cart/page.tsx`, `src/app/[locale]/products/[id]/page.tsx` - `generateMetadata`.
+- `src/lib/cart.ts` - new response fields, `applyCoupon`, `removeCoupon`, coupon error codes.
+- `src/components/CartView.tsx` - shipments, % off and M.R.P., coupon box, price details, announcements and focus.
+- `messages/en.json`, `messages/hi.json` - new text; the "pricing note" is removed. `globals.css` - styles.
 
 ### Tests
 
-- Backend (249 tests, was 241): `ProductDetailIT` (every picture names its variant, shared first, none for a variant without pictures, search thumbnail still shared), `CartIT` (own picture or shared, never another variant's), `CatalogueImporterIT` (seed: every multi-colour variant has its own pictures, one picture set per colour, one-colour products have none, thumbnails shared), `CatalogueImportValidationIT` (bad address with file, line and column, more than 10, saved and replaced as a set, optional column), `CatalogueFixture`.
-- Frontend (324 tests in 17 files, was 284): `cart.test.ts` (count store: guest, session, both failures, kept after a failed refresh, follows add/change/remove/read, refusal leaves it, older answer cannot overwrite newer, listeners), `cart-link.test.tsx` (new: "Cart, 3 items", singular, Hindi, guest creates nothing and asks nothing but the session, empty, network and server failure, updates after add from the product page, change and remove, failed add, server HTML is plain "Cart", axe in English and Hindi), `product-detail.test.tsx` (own pictures, default variant, fallback, older API, placeholder, axe in Hindi), `catalogue.test.ts`, `pages.test.tsx` (tab titles in both languages, escaping, no backend call for a bad id, backend failure).
-- `frontend/scripts/smoke.mjs` - 97 checks (was 86): stand-in backend returns per-variant pictures and `GET /api/v1/session`; checks the right pictures per `?variant=`, the fallback, tab titles in both languages and the escaped title, no count in the shared HTML, and that asking for the session creates nothing.
+- Backend (318 tests, was 249): `DiscountsTest` (rounding, allocation, a 20,000-round property test: shares add up exactly, never negative, never above the line, within one paisa of exact), `PricingTest` (each rule, boundary 49,999 / 50,000, coupon never below zero, a 20,000-cart property test), `CouponRulesTest` (each reason and boundary), `PricingIT` (30 tests: breakdown, shipments, every refusal, one per cart, remove, re-check after a cart change, expiry and usage limit while in the cart, sessions cannot see or touch each other's coupon, CSRF, parallel applies), `CouponRateLimitIT`, `CouponSeedRunnerIT`, and two acceptance tests in `RequirementsAcceptanceIT` that price every in-stock variant of the real seed (FR-2.2, 2.5 to 2.10). `CartIT` updated.
+- Frontend (355 tests in 17 files, was 324): `cart.test.tsx` (% off and M.R.P., shipments and delivery, totals after a change, apply, remove, each refusal, empty code, network failure, a coupon that stops qualifying, Hindi, lakh grouping, axe in English and Hindi for every new state), `cart.test.ts`.
+- **A flaky test was fixed, not skipped.** "ignores a second click while a change is still being made" (and the same test for the Add to cart button) clicked twice with `Promise.all`, which depends on timing; on the unmodified code it failed once in 6 runs on a loaded machine and it failed in the first full run of this change. Both now hold the server's answer back so the order is certain.
+- `frontend/scripts/smoke.mjs` - 101 checks (was 97): the stand-in backend is priced and has coupon endpoints.
+- `verify/docs/verify-docs.mjs` and `selftest.mjs` - **a check was legitimately stale and was updated, not weakened**: "Every endpoint in README exists in a controller" listed the cart endpoints by hand, so it now also expects `POST` and `DELETE /api/v1/cart/coupon`; the self-test has one new situation that removes the coupon row from the README (42 situations, was 41).
 
 ## Test Evidence
 
-Run with `node run-all.mjs --publish` in `verify/` on the working tree of this
-branch before the commit (dev servers stopped first, ports 8080 and 3100 confirmed
-free). Logs: `verify/reports/logs/`. Result: **15 of 15 steps passed.**
+Run with `node run-all.mjs --publish` in `verify/` on the working tree of this branch before the commit (dev
+servers stopped first, ports 8080 and 3100 confirmed free). Logs: `verify/reports/logs/`.
+Result: **15 of 15 steps passed.**
 
 ```text
-Backend:   Tests run: 249, Failures: 0, Errors: 0, Skipped: 0   (was 241)
-           All coverage checks have been met. (97.7% lines, 87.7% branches; gate 95% / 84%)
+Backend:   Tests run: 318, Failures: 0, Errors: 0, Skipped: 0   (was 249)
+           All coverage checks have been met. (98.0% lines, 89.4% branches; gate 95% / 84%)
 Frontend:  Test Files  17 passed (17)
-           Tests  324 passed (324)   (was 284)
-           Statements 99.76%, Branches 98.62%, Functions 100%, Lines 99.72%
+           Tests  355 passed (355)   (was 324)
+           Statements 99.39%, Branches 97.88%, Functions 100%, Lines 99.54%
            (gate 97 lines / 95 functions / 92 branches / 97 statements)
-Smoke:     All smoke checks passed. (97 checks, was 86)
+Smoke:     All smoke checks passed. (101 checks, was 97)
 Scans:     npm audit: found 0 vulnerabilities; OSV: no known vulnerabilities in 130 dependencies
-Documents: 39 checks passed, 0 failed; 9 diagrams, 0 invalid; self-test passed (41 situations)
+Documents: 39 checks passed, 0 failed; 9 diagrams, 0 invalid; self-test passed (42 situations)
 ```
 
-No coverage gate was lowered and no check or self-test was changed.
+No coverage gate was lowered. The only check changed is the stale endpoint list described above.
 
-After the suite the dev backend and frontend were restarted and used live (real
-backend, real `/api` proxy on port 3100):
+After the suite the dev backend and frontend were restarted (sample data on) and used live through the real
+`/api` proxy on port 3100:
 
-- Product 1 (a kurta in three colours): `?variant=3` renders the "Blue" pictures, `?variant=1` the "White" ones and `?variant=2` the "Maroon" ones; the tab title is the product name followed by "| Storefront"; `/hi/cart` is titled "आपका कार्ट | Storefront".
-- `GET /api/v1/session` without a cookie answers `{"active":false}` and sets no cookie; a cart read without a session is refused (401), so nothing is created by looking.
-- After creating a session, adding variant 3 twice gave `itemCount` 2, adding variant 1 gave 3, setting variant 3 to 4 gave 5, removing variant 1 gave 4 (sum of quantities), and the cart line for variant 3 showed its own Blue picture.
+- Two sellers, both small (Rs 190 and Rs 213): two shipments, Rs 40 delivery each, with "add Rs 310 / Rs 287 for free delivery"; a third item of Rs 810 from a third seller was free. Line % off was 0% and 8%.
+- `SAVE10` applied (10% = Rs 121.30 on Rs 1,213; line shares 1900 + 2130 + 8100 = 12,130 paise exactly); `FLAT100` applied (Rs 100; shares 1566 + 1756 + 6678 = 10,000). `OLDDEAL` gave `COUPON_EXPIRED`, `SOON50` `COUPON_NOT_YET_VALID`, `USEDUP` `COUPON_USAGE_LIMIT_REACHED`, an unknown code `COUPON_NOT_FOUND`; after the refusals the cart still held the coupon that was there. Removing the coupon (twice) succeeded and took the discount off.
+- `FLAT100` on 2 x Rs 810 applied; reducing to 1 gave `applied: false`, `COUPON_MIN_ORDER_NOT_MET`, discount 0 and total Rs 810; back to 2 it applied again.
+- Boundary: 1 x Rs 498 (49,800 paise) paid Rs 40 delivery (total Rs 538); 2 x Rs 250 (50,000 paise) was free (total Rs 500).
+- 14 wrong codes in a row: ten answered 404, the rest 429 with `Retry-After`.
+- `/en/cart` and `/hi/cart` answered 200. **The page itself was not looked at in a real browser** (see below).
 
 ## Known Limitations
 
-- **Stacked PR.** PRs 1 to 4 are not merged; merge them first, then retarget this PR to `main`.
-- **The header count in a real browser was not seen.** Without a browser I could check the API through the real proxy and the component in jsdom (including server HTML, axe, Hindi and failures), not the rendered badge on screen, hydration in a real browser, or its colour contrast (T38).
-- **The count is read once per full page load, and after each change made in this tab.** A second open tab shows the new number only after its own reload or its own change.
-- **A guest with no session costs one extra read per full page load** (`GET /api/v1/session`); a visitor with a session costs two.
-- **The seed repeats a picture for each size of a colour** (one row per variant, the same address). The product API response is therefore larger for multi-colour products (about 27 picture rows for a 12-variant product). Sorting and de-duplicating by colour is possible later; the real catalogue decides which variants really have their own pictures.
-- **Picture order in the API** is by position, so shared and variant pictures are interleaved; the page filters by variant, so this is invisible on the page.
-- **The cart line shows only the first picture** of its variant (as before for the product).
-- A re-import of `products.tsv` without `variants.tsv` having an `images` column removes variant pictures (pictures are replaced as a set).
-- Tab titles are not set for the search page (not asked for).
-- **Hindi text** (the new "Cart, N items" wording) is a draft and needs a native review (D-14).
-- **Pricing is still on hold** (T15, T15a): no totals, delivery charge, discount or coupon. The 10 per line and 50 per cart limits remain guesses for the owner to confirm (D-24).
-- CI has not run on GitHub yet and Docker is not installed (as in PRs 1 to 4). `npm audit` for the verification tooling reports 4 low-severity findings; the gate is moderate or worse and it passes.
+- **Stacked PR.** PRs 1 to 5 are not merged; merge them first, then retarget this PR to `main`.
+- **Checkout and orders are not built.** The coupon usage count is not raised yet, so a coupon with a usage limit can still be applied by many carts; `placeOrder` (T23) must re-run `CouponRules.check` and raise `used_count` with one conditional UPDATE (D-32). No test of that exists yet.
+- **Decisions the owner should confirm (D-30 to D-33):** a coupon never reduces the delivery charge; the minimum order value is measured on the items value after product discounts and before delivery; the tie rule of the largest-remainder sharing; 10 coupon attempts a minute per client address; and whether a cancelled order gives a coupon use back. The refund share of a coupon and "a refunded item never adds delivery" are still only assumptions (D-9, built in T31 and T33).
+- **The refusal for a too-small order does not say the minimum amount** on the code box (the server error has no amount); the notice about a coupon already on the cart does.
+- **Coupon codes can be tried 10 a minute per client address**, counted per server and shared by everyone behind one address. The specific reasons show that an expired or used-up code exists; that was asked for.
+- **There is no admin screen for coupons**: real ones are rows of `coupon`. The sample coupons run only with `STOREFRONT_SEED_ENABLED=true` and must never be enabled in production. Their dates are fixed (valid to 2099).
+- **Lines with a stock problem are still priced**; the page already asks the guest to fix them and T23 re-checks stock.
+- **The page was tested in jsdom (with axe in English and Hindi) and against the real API through the proxy, not in a real browser.** Layout, colour contrast and screen-reader behaviour of the new sections are unseen (T38).
+- **Hindi text** is a draft and needs a native review (D-14).
+- The 10 per line and 50 per cart limits remain guesses for the owner to confirm (D-24).
+- CI has not run on GitHub yet and Docker is not installed (as in PRs 1 to 5). `npm audit` for the verification tooling reports 4 low-severity findings; the gate is moderate or worse and it passes.
 
 ## Reviewer Checklist
 
-- [ ] On a product with several colours (for example `/en/products/1`), choosing another colour changes the pictures; a variant without pictures of its own shows the shared ones.
-- [ ] `GET /api/v1/products/1` lists each picture with a `variantId` (`null` for shared).
-- [ ] A first-time visitor sees "Cart" with no number, and the browser gets no cookie; after adding an item the link reads "Cart, 1 item" with no reload; after removing it, "Cart" again.
-- [ ] In Hindi the link reads "कार्ट, N वस्तुएँ" and a screen reader announces the count once.
-- [ ] Stop the backend: the header still renders, with no number.
-- [ ] `/en/cart`, `/hi/cart` and a product page have a browser tab title.
+- [ ] Add items from two sellers: each shipment shows its own delivery charge or "Free delivery", and the price details add up.
+- [ ] Apply `SAVE10`, `FLAT100`, then try `OLDDEAL`, `SOON50`, `USEDUP` and a wrong code: each refusal has its own plain reason and the cart is unchanged.
+- [ ] With `FLAT100` applied, reduce the cart below Rs 999: the page says the coupon is not being used and why, the total has no discount; the Remove button works.
+- [ ] Keyboard: apply, remove and quantity changes keep focus sensible; the live region announces them.
+- [ ] A 50,000-paise shipment is free; 49,999 pays Rs 40 (tests `PricingTest`, `PricingIT`).
+- [ ] The usage count of a coupon is unchanged after applying (`used_count`).
 - [ ] Coverage gates were not lowered; `node run-all.mjs` in `verify/` gives 15 of 15.
-- [ ] Documents agree: FR-1.5, FR-2.11, D-27 to D-29, T14, T19, migration V5.
+- [ ] Documents agree: FR-2.2, FR-2.5 to FR-2.10, D-30 to D-35, T15, T15a, T19, migration V6.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

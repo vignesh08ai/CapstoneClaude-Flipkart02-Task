@@ -8,7 +8,7 @@ Customer-facing e-commerce platform: catalogue and search, cart and checkout, or
 |---|---|
 | `requirements.md` | Functional and non-functional requirements |
 | `architecture.md` | High-level design: components, data model, flows |
-| `design-review.md` | Design review findings and agreed decisions (D-1 to D-29) |
+| `design-review.md` | Design review findings and agreed decisions (D-1 to D-35) |
 | `code-review.md` | Code review before the first pull request: findings, fixes and evidence |
 | `impl-plan.md` | Dependency-ordered task list (T01 to T44) and progress |
 | `verification-report.md` | Result of the last full verification run: test and coverage numbers, document checks, and where each requirement stands |
@@ -90,7 +90,7 @@ npm run smoke           # after a build: starts the real app and checks redirect
   Switching language keeps the current page and its query string.
 - Search results (`src/app/[locale]/search/`, task T13) are rendered on the server from `GET /api/v1/products`. Filters and sorting are a plain GET form; the address carries them: `q`, `category` (repeatable), `brand` (repeatable id), `minPrice` and `maxPrice` (whole rupees), `minRating` (1 to 4), `sort`, `page` (from 1). Unknown or invalid values are ignored. Each product title links to its page.
 - Product page (`src/app/[locale]/products/[id]/`, task T14) is rendered on the server from `GET /api/v1/products/{id}`: images, brand, seller, specifications, price with M.R.P. and % off, stock, and the return window ("Not returnable" for a 0-day window). Variants are plain links (`?variant=ID`), so choosing one works without JavaScript; an unknown variant shows the default. An id that is not a positive whole number, or that does not exist, gives the localised 404. **Add to cart** is a button that works in the browser (see the guest cart below); it is disabled, with the reason, for a sold-out variant. Pictures follow the chosen variant: each picture carries a `variantId` (`null` = shared), the page shows the variant's own and falls back to the shared ones (D-28). The tab title is the product name (D-29).
-- Cart page (`src/app/[locale]/cart/`, task T17 and the part of T19 that does not need pricing) is rendered in the browser, not on the server, because the cart belongs to the visitor's session: lines with catalogue unit price and quantity x price, quantity change, remove, stock-limit messages, empty, loading and error states. It needs JavaScript. There is **no total, delivery charge, discount or coupon**: pricing is on hold (T15, T15a). Client code is `src/lib/cart.ts` (`getCart`, `addToCart`, `setCartQuantity`, `removeCartItem`). The header's Cart link shows the number of items, the sum of quantities (`CartLink`, decision D-27): it is read in the browser, only for a visitor who has a session, and updated by every add, change and remove, so the pages stay shared and cached. The cart page's tab title is "Your cart" (D-29).
+- Cart page (`src/app/[locale]/cart/`, tasks T17 and T19) is rendered in the browser, not on the server, because the cart belongs to the visitor's session. It needs JavaScript. Lines are grouped by seller shipment; each line shows its price, the M.R.P. struck through (screen readers hear "M.R.P.") and "% off", quantity change, remove and stock-limit messages. Each shipment shows its delivery charge or "Free delivery"; a coupon box applies and removes a coupon with a plain reason for every refusal; the price details show M.R.P. total, discount, coupon, delivery and total to pay. All amounts come from the server in paise and go through `formatPaise`: the page never adds money itself (D-35). Client code is `src/lib/cart.ts` (`getCart`, `addToCart`, `setCartQuantity`, `removeCartItem`, `applyCoupon`, `removeCoupon`). The header's Cart link shows the number of items, the sum of quantities (`CartLink`, decision D-27): it is read in the browser, only for a visitor who has a session, and updated by every add, change and remove, so the pages stay shared and cached. The cart page's tab title is "Your cart" (D-29).
 - Money: `formatPaise(129900)` gives `₹1,299`, with Indian digit grouping (`src/lib/money.ts`).
 - API calls: `apiGet` and `apiSend` in `src/lib/api.ts`. The browser calls `/api/*` on its own origin and the proxy in
   `src/proxy.ts` forwards it to the backend, so there is no CORS and the session cookie works.
@@ -156,15 +156,38 @@ The cart belongs to the guest session (decision D-17) and is removed with it. Ev
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/v1/cart` | The cart: lines with catalogue unit price (paise), quantity, `linePricePaise` (quantity x price), `maxQuantity` and a `stockIssue` when stock has fallen. **No totals, discounts, delivery charge or coupons** (on hold) |
+| `GET /api/v1/cart` | The cart with its **priced breakdown**, all in paise and calculated again on every call: `items` (unit price, M.R.P., `percentOff`, quantity, `linePricePaise`, `couponSharePaise`, `maxQuantity`, `stockIssue` when stock has fallen), `shipments` (one per seller: items value, coupon share, `deliveryChargePaise`, `freeDelivery`, total), `coupon` (when one is on the cart: `applied`, `discountPaise`, and a `problem` when it no longer qualifies) and `totals` (M.R.P. total, items value, product discount, coupon discount, delivery, grand total) |
 | `POST /api/v1/cart/items` | Body `{"variantId": 5, "quantity": 2}`. Adds, or increases the quantity of the line if the variant is already there. Not idempotent |
 | `PATCH /api/v1/cart/items/{variantId}` | Body `{"quantity": 3}`. Sets the quantity (safe to repeat). 404 `CART_ITEM_NOT_FOUND` if the line is not in the cart |
 | `DELETE /api/v1/cart/items/{variantId}` | Removes the line. Succeeds if it was already gone. Returns the cart |
-| `DELETE /api/v1/cart` | Empties the cart (204) |
+| `POST /api/v1/cart/coupon` | Body `{"code": "SAVE10"}`. Applies a coupon (case-insensitive; one per cart, a new one replaces the old) and returns the priced cart. Rate limited per client address (429 `RATE_LIMITED`) |
+| `DELETE /api/v1/cart/coupon` | Removes the coupon. Succeeds if there is none. Returns the cart |
+| `DELETE /api/v1/cart` | Empties the cart, and its coupon (204) |
 
 - Refusals leave the cart unchanged (D-25): 409 `OUT_OF_STOCK` (FR-1.6), 409 `INSUFFICIENT_STOCK` ("Only N in stock"), 422 `QUANTITY_LIMIT_EXCEEDED`
   (at most 10 of one variant) and 422 `CART_FULL` (at most 50 variants); unknown variant is 404 `VARIANT_NOT_FOUND`. The 10 and 50 are
   guesses the owner should confirm (D-24).
+- **Pricing (T15, T15a; D-30 to D-34).** Integer paise only, no floating point. Each line costs selling price x quantity and shows
+  how far it is below the M.R.P. (`percentOff`). Delivery is Rs 40 **per seller shipment**, free when that shipment's value after
+  its coupon share is Rs 500 or more (exactly 50,000 paise is free, 49,999 is charged); Cash on Delivery adds no fee. A
+  coupon is a percentage (with an optional cap) or a flat amount, never more than the items value, so no total goes below zero; it is shared across
+  lines in proportion to their value, with the leftover paise going to the lines with the largest remainders, so the shares add up exactly. A coupon
+  never reduces the delivery charge. The coupon is checked again on **every** read and change: if it expires, is used up or the cart falls below
+  its minimum order value, the cart shows it as `applied: false` with the reason and takes nothing off.
+- **Refusing a coupon** leaves the cart unchanged: 404 `COUPON_NOT_FOUND`; 422 `COUPON_NOT_YET_VALID`, `COUPON_EXPIRED`,
+  `COUPON_USAGE_LIMIT_REACHED`, `COUPON_MIN_ORDER_NOT_MET` (items value after product discounts, before delivery) or `CART_EMPTY`; 400 for a blank or over-long code.
+  Applying never changes the coupon's usage count: that is raised only when an order is placed (T23, D-32).
+- **Rate limit:** 10 coupon attempts a minute per client address by default (`storefront.rate-limit.coupon-apply-per-minute`), whether the code was right or not (D-33).
+- **Sample coupons** are added when `STOREFRONT_SEED_ENABLED=true` (the same switch as the sample catalogue). They are **sample data**, always the same, and must not be enabled in production:
+
+  | Code | What it does | Try it to see |
+  |---|---|---|
+  | `SAVE10` | 10% off the items value, at most Rs 150 off, no minimum | a valid percent coupon with a cap (a cart over Rs 1,500 hits the cap) |
+  | `FLAT100` | Rs 100 off, for items worth Rs 999 or more | a valid flat coupon; below Rs 999 it says the minimum is not met |
+  | `OLDDEAL` | expired in 2025 | "This coupon has expired." |
+  | `SOON50` | valid only in 2099 | "not valid yet" |
+  | `USEDUP` | usage limit 100, already used 100 times | "used the maximum number of times" |
+
 - Exact stock is never returned (as for products); `maxQuantity` is the smaller of stock and 10. The cart does not reserve stock.
 - A fractional quantity such as 1.5 is rejected with 400, not rounded.
 - The cart expires with the session: 30 days after the last visit, removed by the nightly session cleanup.

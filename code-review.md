@@ -88,7 +88,7 @@ were checked byte for byte against copies) and the full checks were run again an
 - **Search scale:** keyword matching on descriptions has no index. Measured p95 is 114 ms on 504 products; revisit at a
   much larger catalogue.
 - Still outstanding from earlier: Hindi text review, legal review of the retention periods, an AWS account, pricing and
-  coupons (on hold), and the cart, checkout and order tasks.
+  coupons (since built, T15 and T15a), and the checkout and order tasks.
 
 ## 6. Second round: what the verification suite found
 

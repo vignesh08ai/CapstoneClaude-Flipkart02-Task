@@ -21,7 +21,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const cartOf = (itemCount: number) => ({ items: [], itemCount, maxQuantityPerLine: 10 });
+const cartOf = (itemCount: number) => ({ items: [], itemCount, maxQuantityPerLine: 10, shipments: [], totals: {} });
 
 /** A stand-in backend: with a session the cart holds `count` items; adding one more raises it. */
 function backend(options: { session: boolean; count?: number }) {

@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError } from "./api";
 import {
   addToCart,
+  applyCoupon,
   cartErrorKind,
   getCart,
   getCartCount,
   refreshCartCount,
   removeCartItem,
+  removeCoupon,
   resetCartCount,
   setCartQuantity,
   subscribeToCartCount,
@@ -17,7 +19,8 @@ import { resetSessionCache } from "./session";
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const started = (csrf: string) => json(201, { active: true, csrfToken: csrf });
-const cart: Cart = { items: [], itemCount: 0, maxQuantityPerLine: 10 };
+const noTotals = { mrpTotalPaise: 0, itemsValuePaise: 0, productDiscountPaise: 0, couponDiscountPaise: 0, deliveryPaise: 0, grandTotalPaise: 0 };
+const cart: Cart = { items: [], itemCount: 0, maxQuantityPerLine: 10, shipments: [], totals: noTotals };
 
 function calls(spy: { mock: { calls: Parameters<typeof fetch>[] } }) {
   return spy.mock.calls.map(([url, init]) => ({
@@ -104,8 +107,53 @@ describe("changing the cart", () => {
   });
 });
 
+describe("coupons", () => {
+  it("applies a code with POST, the CSRF token and the code in the body, and returns the priced cart", async () => {
+    const priced: Cart = { ...cart, coupon: { code: "SAVE10", applied: true, discountPaise: 5000, minOrderPaise: 0 } };
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(started("tok")).mockResolvedValueOnce(json(200, priced));
+    expect(await applyCoupon("save10", "hi")).toEqual(priced);
+    expect(calls(spy)[1]).toMatchObject({ method: "POST", url: "/api/v1/cart/coupon?lang=hi" });
+    expect(calls(spy)[1].headers["X-CSRF-Token"]).toBe("tok");
+    expect(JSON.parse(calls(spy)[1].body ?? "")).toEqual({ code: "save10" });
+  });
+
+  it("passes a refusal on with its code, so the page can say why", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(started("t"))
+      .mockResolvedValueOnce(json(422, { code: "COUPON_EXPIRED", message: "This coupon has expired." }));
+    await expect(applyCoupon("OLDDEAL", "en")).rejects.toMatchObject({ status: 422, code: "COUPON_EXPIRED" });
+  });
+
+  it("removes the coupon with DELETE and no body", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(started("t")).mockResolvedValueOnce(json(200, cart));
+    await removeCoupon("en");
+    expect(calls(spy)[1]).toMatchObject({ method: "DELETE", url: "/api/v1/cart/coupon?lang=en" });
+    expect(calls(spy)[1].body).toBeUndefined();
+  });
+
+  it("updates the header count from the answer", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(started("t")).mockResolvedValueOnce(json(200, { ...cart, itemCount: 4 }));
+    await applyCoupon("SAVE10", "en");
+    expect(getCartCount()).toBe(4);
+  });
+});
+
 describe("cartErrorKind", () => {
-  it.each(["OUT_OF_STOCK", "INSUFFICIENT_STOCK", "QUANTITY_LIMIT_EXCEEDED", "CART_FULL", "VARIANT_NOT_FOUND", "CART_ITEM_NOT_FOUND"])(
+  it.each([
+    "OUT_OF_STOCK",
+    "INSUFFICIENT_STOCK",
+    "QUANTITY_LIMIT_EXCEEDED",
+    "CART_FULL",
+    "VARIANT_NOT_FOUND",
+    "CART_ITEM_NOT_FOUND",
+    "CART_EMPTY",
+    "RATE_LIMITED",
+    "COUPON_NOT_FOUND",
+    "COUPON_NOT_YET_VALID",
+    "COUPON_EXPIRED",
+    "COUPON_MIN_ORDER_NOT_MET",
+    "COUPON_USAGE_LIMIT_REACHED",
+  ])(
     "recognises %s",
     (code) => {
       expect(cartErrorKind(new ApiError(409, { code, message: "x" }))).toBe(code);
@@ -121,7 +169,7 @@ describe("cartErrorKind", () => {
 });
 
 describe("the header's cart count (sum of quantities)", () => {
-  const threeItems: Cart = { items: [], itemCount: 3, maxQuantityPerLine: 10 };
+  const threeItems: Cart = { ...cart, itemCount: 3 };
 
   it("is unknown until something answers", () => {
     expect(getCartCount()).toBeUndefined();
