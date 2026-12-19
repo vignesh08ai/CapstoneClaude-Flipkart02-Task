@@ -8,7 +8,7 @@ Customer-facing e-commerce platform: catalogue and search, cart and checkout, or
 |---|---|
 | `requirements.md` | Functional and non-functional requirements |
 | `architecture.md` | High-level design: components, data model, flows |
-| `design-review.md` | Design review findings and agreed decisions (D-1 to D-21) |
+| `design-review.md` | Design review findings and agreed decisions (D-1 to D-22) |
 | `code-review.md` | Code review before the first pull request: findings, fixes and evidence |
 | `impl-plan.md` | Dependency-ordered task list (T01 to T44) and progress |
 | `verification-report.md` | Result of the last full verification run: test and coverage numbers, document checks, and where each requirement stands |
@@ -88,6 +88,7 @@ npm run smoke           # after a build: starts the real app and checks redirect
   a test fails if the two files differ in keys or if a Hindi entry is still English.
 - Use `Link`, `usePathname` and `useRouter` from `@/i18n/navigation`, not from `next/*`, so links keep the language.
   Switching language keeps the current page and its query string.
+- Search results (`src/app/[locale]/search/`, task T13) are rendered on the server from `GET /api/v1/products`. Filters and sorting are a plain GET form; the address carries them: `q`, `category` (repeatable), `brand` (repeatable id), `minPrice` and `maxPrice` (whole rupees), `minRating` (1 to 4), `sort`, `page` (from 1). Unknown or invalid values are ignored. Product titles are not links until the detail page (T14).
 - Money: `formatPaise(129900)` gives `₹1,299`, with Indian digit grouping (`src/lib/money.ts`).
 - API calls: `apiGet` and `apiSend` in `src/lib/api.ts`. The browser calls `/api/*` on its own origin and the proxy in
   `src/proxy.ts` forwards it to the backend, so there is no CORS and the session cookie works.

@@ -9,7 +9,7 @@ had a release yet, so everything sits under Unreleased.
 ### Added
 
 - Requirements (`requirements.md`), architecture (`architecture.md`), design
-  review with 21 recorded decisions (`design-review.md`) and a dependency-ordered
+  review with 22 recorded decisions (`design-review.md`) and a dependency-ordered
   implementation plan of 45 tasks (`impl-plan.md`).
 - Spring Boot 4.2.1 backend on Java 21 with Flyway migrations (baseline,
   catalogue, guest sessions), a single error body with correlation id,
@@ -24,7 +24,7 @@ had a release yet, so everything sits under Unreleased.
   minute per client.
 - Next.js 16 frontend with English and Hindi routes, an accessible page shell,
   search page, runtime `/api` proxy to the backend and an exact money formatter.
-- 206 backend tests and 112 frontend tests, with coverage gates (backend 95%
+- 206 backend tests and 160 frontend tests, with coverage gates (backend 95%
   lines and 84% branches; frontend 97% lines and 92% branches).
 - Verification suite in `verify/` (15 steps): tests, dependency vulnerability
   scan, document structure and consistency checks, diagram parsing, encoding
@@ -32,6 +32,11 @@ had a release yet, so everything sits under Unreleased.
   purpose to prove the checks notice.
 - CI workflow, Dependabot configuration, a PostgreSQL `docker-compose.yml` and a
   pull request template.
+
+- Search results page (T13, FR-1.1 to 1.3): product cards with picture, price, M.R.P. and
+  percentage off, rating and out-of-stock mark; filter panel (category, brand, price range,
+  rating) and sorting driven by the page address so it works without JavaScript; paging;
+  empty and error states; English and Hindi text (Hindi pending review, D-14).
 
 ### Fixed
 

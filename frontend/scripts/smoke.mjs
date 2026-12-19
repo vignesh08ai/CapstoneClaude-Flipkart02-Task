@@ -36,9 +36,30 @@ function startStubBackend(port) {
   const server = http.createServer((req, res) => {
     const record = { method: req.method, url: req.url, headers: req.headers };
     seen.push(record);
-    if (req.url.startsWith("/api/v1/products?q=kurta")) {
+    const url = new URL(req.url, "http://stub");
+    if (req.url.startsWith("/api/v1/products?q=kurta&size=2")) {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ totalItems: 4, items: [{ title: "कुर्ता" }] }));
+    } else if (url.pathname === "/api/v1/products" && url.searchParams.get("q") === "explode") {
+      res.writeHead(500, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ code: "INTERNAL_ERROR", message: "Something went wrong" }));
+    } else if (url.pathname === "/api/v1/products" && url.searchParams.get("q") === "nothing-matches") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ items: [], page: 0, size: 20, totalItems: 0, totalPages: 0, facets: { categories: [], brands: [], priceRange: { minPaise: null, maxPaise: null } } }));
+    } else if (url.pathname === "/api/v1/products") {
+      // A realistic answer (same shape as the real backend): two products, one discounted and in stock, one sold out.
+      const hindi = url.searchParams.get("lang") === "hi";
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        items: [
+          { id: 1, title: hindi ? "कीराया इको कुर्ता" : "Kiraya Eco Kurta", brand: "Kiraya", categorySlug: "fashion", imageUrl: "https://placehold.co/600x600/png?text=Kurta",
+            pricePaise: 129900, maxPricePaise: 129900, mrpPaise: 199900, discountPercent: 35, avgRating: 3.4, ratingCount: 111, inStock: true, returnable: true },
+          { id: 2, title: "Tricky <b>bold</b> & co", brand: "Acme", categorySlug: "fashion", imageUrl: null,
+            pricePaise: 12950, maxPricePaise: 12950, mrpPaise: 12950, discountPercent: 0, avgRating: 0, ratingCount: 0, inStock: false, returnable: false },
+        ],
+        page: 0, size: 20, totalItems: 2, totalPages: 1,
+        facets: { categories: [{ slug: "fashion", name: hindi ? "फ़ैशन" : "Fashion", count: 2 }], brands: [{ id: 7, name: "Kiraya", count: 1 }], priceRange: { minPaise: 12950, maxPaise: 129900 } },
+      }));
     } else if (req.method === "POST" && req.url === "/api/v1/session") {
       res.writeHead(201, {
         "Content-Type": "application/json",
@@ -149,10 +170,35 @@ async function main() {
     r = await page(base, `/hi/search?q=${encodeURIComponent("कुर्ता")}`);
     check("Hindi search text is shown in Hindi", r.text.includes("आपने खोजा: कुर्ता"));
 
+    console.log("\nSearch results come from the backend and are in the page itself");
+    seen.length = 0;
+    r = await page(base, "/en/search?q=kurta&category=fashion&brand=7&minPrice=100&maxPrice=2000&minRating=4&sort=price_asc&page=1");
+    check("results page renders", r.response.status === 200);
+    check("product names are in the HTML (rendered on the server, no JavaScript needed)", r.text.includes("Kiraya Eco Kurta"));
+    check("prices are in rupees with Indian grouping, MRP and discount shown", r.text.includes("₹1,299") && r.text.includes("₹1,999") && r.text.includes("35% off"), "price text missing");
+    check("paise amounts keep their paise", r.text.includes("₹129.50"));
+    check("a sold-out product is marked", r.text.includes("Out of stock"));
+    check("product picture goes through the image optimiser", /<img[^>]+src="\/_next\/image\?url=https%3A%2F%2Fplacehold\.co/.test(r.text));
+    check("filter panel is a GET form with its fields", /<form[^>]+method="get"/.test(r.text) && r.text.includes('name="minPrice"') && r.text.includes('name="sort"') && r.text.includes('name="category"'));
+    check("markup inside a product title is shown as text, not as HTML", r.text.includes("Tricky &lt;b&gt;bold&lt;/b&gt; &amp; co") && !r.text.includes("Tricky <b>bold</b>"));
+    const call = seen.find((s) => s.url.startsWith("/api/v1/products"));
+    const sent = new URL(call?.url ?? "/", "http://stub").searchParams;
+    check("the backend received the filters in its own units (paise, page from 0)",
+      sent.get("q") === "kurta" && sent.get("category") === "fashion" && sent.get("brand") === "7" && sent.get("minPricePaise") === "10000"
+      && sent.get("maxPricePaise") === "200000" && sent.get("minRating") === "4" && sent.get("sort") === "price_asc" && sent.get("page") === "0" && sent.get("lang") === "en",
+      call?.url);
+    r = await page(base, "/hi/search?q=kurta");
+    check("Hindi results show Hindi product names and Hindi interface text", r.text.includes("कीराया इको कुर्ता") && r.text.includes("फ़िल्टर"));
+    r = await page(base, "/en/search?q=nothing-matches");
+    check("no match shows the empty state", r.response.status === 200 && r.text.includes("No products found"));
+    r = await page(base, "/en/search?q=explode");
+    check("a backend error shows the plain-language message, not the error details",
+      r.text.includes("We could not load the products") && !r.text.includes("INTERNAL_ERROR"));
+
     console.log("\nThe /api proxy (backend address given at start-up, not at build)");
     r = await page(base, `/api/v1/products?q=kurta&size=2`);
     check("a search is forwarded and the answer returned", r.response.status === 200 && JSON.parse(r.text).totalItems === 4);
-    const search = seen.find((s) => s.url.startsWith("/api/v1/products"));
+    const search = seen.find((s) => s.url.startsWith("/api/v1/products?q=kurta&size=2"));
     check("the backend received the exact path and query", search?.url === "/api/v1/products?q=kurta&size=2", `got ${search?.url}`);
 
     r = await page(base, "/api/v1/session", {
@@ -174,8 +220,18 @@ async function main() {
     check("a backend error keeps its status and body", r.response.status === 400 && JSON.parse(r.text).code === "VALIDATION_FAILED");
     check("the backend is told which client asked (X-Forwarded-For)", Boolean(search?.headers["x-forwarded-for"]), JSON.stringify(search?.headers));
     check("the backend sees its own address as the Host, not the browser's", search?.headers.host === `127.0.0.1:${backendPort}`, search?.headers.host);
+
+    console.log("\nBackend unreachable");
+    stub.closeAllConnections();
+    await new Promise((resolve) => stub.close(resolve));
+    r = await page(base, "/en/search?q=kurta");
+    check("with the backend down the page still answers and shows the plain-language message",
+      r.response.status === 200 && r.text.includes("We could not load the products") && r.text.includes("Try again"));
+    r = await page(base, "/hi/search?q=kurta");
+    check("...and in Hindi", r.text.includes("हम उत्पाद लोड नहीं कर सके"));
   } finally {
     stopProcessTree(app);
+    stub.closeAllConnections();
     stub.close();
   }
 

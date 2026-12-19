@@ -20,9 +20,9 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 
 ### 2.1 Product Catalogue, Search & Filtering
 
-- **FR-1.1** Users can search products by keyword.
-- **FR-1.2** Results can be filtered by category, price range (₹), brand and customer rating; filters can be combined and cleared.
-- **FR-1.3** Results show an empty-state message when nothing matches.
+- **FR-1.1** Users can search products by keyword. Results are shown 20 to a page with previous and next links. Each product shows its picture, name, brand, price, the M.R.P. and percentage off when discounted, its rating, and an "Out of stock" mark when sold out.
+- **FR-1.2** Results can be filtered by category, price range (₹), brand and customer rating, and sorted (relevance, price, rating, newest); filters can be combined and cleared. The choices are kept in the page address, so a filtered page can be shared and works without JavaScript.
+- **FR-1.3** Results show an empty-state message when nothing matches, and a plain-language message with a retry link when the shop's server cannot be reached.
 - **FR-1.4** The product detail page shows images, price, stock availability, variant selectors (size/colour), key specifications and seller info.
 - **FR-1.5** Selecting a variant updates price, images and stock availability for that variant.
 - **FR-1.6** Out-of-stock variants are clearly marked and cannot be added to cart.
