@@ -70,6 +70,7 @@ const mutations = [
   append("README.md", "Run `npm run nonexistent` to start it.", /npm command/, "an npm script that does not exist"),
   text("README.md", (t) => t.replaceAll("__Host-sid", "__Host-session"), /Cookie and header names/, "a wrong cookie name"),
   text("README.md", (t) => t.replace("optional `fieldErrors`", "optional `field`"), /error body/, "an error body field that does not exist"),
+  text("frontend/src/lib/catalogue.ts", (t) => t.replace(".slice(0, 100)", ".slice(0, 250)"), /Limits and languages/, "a frontend keyword limit that differs from the backend's"),
   text("architecture.md", (t) => t.replace("30-day expiry", "14-day expiry").replaceAll("30 days", "14 days"), /Session lifetime/, "a session lifetime that differs from the configuration"),
 ];
 

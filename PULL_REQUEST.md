@@ -1,88 +1,104 @@
-# Search results page (T13): products now show in search
+# Product detail page (T14): product names in search now open the product
 
-Base: `feature/storefront-foundation` (PR 1, still open). This is a **stacked PR**:
-it contains only the search results change on top of PR 1 and must be merged
-after it. Head: `change/search-results-page`.
+Base: `change/search-results-page` (PR 2, still open), which is itself based on
+`feature/storefront-foundation` (PR 1, still open). This is a **stacked PR**
+(PR 3 of 3): it contains only the product detail change and must be merged
+after PR 1 and PR 2. Head: `change/product-detail-page`.
 
 ## Summary
 
-Searching showed no products because the search page was a placeholder that
-never called the API. This change builds task T13 (FR-1.1 to FR-1.3): the page
-now fetches `GET /api/v1/products` on the server, so product cards are in the
-HTML itself, with a filter panel (category, brand, price range, minimum rating,
-sort), paging, an empty state and a plain-language error state. English and
-Hindi text are included. Product detail (T14), cart and anything on hold are
-not part of this change.
+This builds task T14 (FR-1.4 to FR-1.6). A product page now exists at
+`/en/products/{id}` and `/hi/products/{id}`. It is rendered on the server from
+`GET /api/v1/products/{id}`, so the product is in the HTML itself. It shows
+images, title, brand, seller, key specifications, price with M.R.P. and % off,
+stock state and the return window ("Not returnable" for a 0-day window, FR-5.3).
+Variants (size and colour) are plain links carrying `?variant=ID`, so choosing
+one updates price and stock without JavaScript. A sold-out variant is marked and
+cannot be added to the cart. There is no cart yet (T17), so "Add to cart" is
+shown disabled with a note. Product titles in search results link to the page.
+The cart, pricing rules and anything on hold are not part of this change.
 
 ## Changes Made
 
 ### Documents
 
-- `requirements.md` - FR-1.1 to FR-1.3 now say what a result shows, that sorting and paging exist, that filters live in the address and work without JavaScript, and that an unreachable server gives a plain message.
-- `architecture.md` - section 6.1 and the web frontend row describe server-rendered results.
-- `design-review.md` - new decision D-22 (server rendering, GET-form filters, how bad values are handled).
-- `impl-plan.md` - T13 marked Done; test counts updated.
-- `README.md` - frontend section lists the address parameters; decisions range now D-1 to D-22.
-- `CHANGELOG.md` - Added entry; test counts updated.
+- `design-review.md` - new decision D-23 (server-rendered page, variant in the address, flat variant list, bad ids, disabled Add to cart, images not per variant).
+- `architecture.md` - web frontend row and a paragraph after section 6.1 describe the page.
+- `impl-plan.md` - T14 marked Done with its limitation; T13 note updated; test counts updated.
+- `README.md` - frontend section describes the product page; decisions range now D-1 to D-23.
+- `CHANGELOG.md` - Added entry for the page, Changed entry for the document check.
+- `requirements.md` - not changed. FR-1.4 to FR-1.6 already say what the page does; the one gap (images per variant) is recorded in D-23 and below.
 - `verification-report.md` - republished by the suite.
 - `PULL_REQUEST.md` - this description.
 
 ### Frontend code
 
-- `frontend/src/app/[locale]/search/page.tsx` - async server page: reads the address, calls the API, shows results or the error state.
-- `frontend/src/lib/catalogue.ts` - response types, address parsing (drops values the API would reject), conversion to API units (rupees to whole paise, page from 0), search call.
-- `frontend/src/components/SearchResults.tsx`, `ProductCard.tsx`, `FilterPanel.tsx`, `Pagination.tsx` - the page body.
-- `frontend/src/lib/api.ts` - `apiGet` accepts a fetch cache mode (results use `no-store`).
-- `frontend/messages/en.json`, `hi.json` - new Search strings; the "coming soon" text is removed. Hindi needs human review (D-14).
-- `frontend/src/app/globals.css` - styles for the grid, cards and filter panel.
+- `frontend/src/app/[locale]/products/[id]/page.tsx` (new) - async server page: checks the id, calls the API, 404 for an unknown or invalid id, plain error if the backend fails.
+- `frontend/src/components/ProductDetailView.tsx` (new) - the page body, including the variant links and the disabled Add to cart.
+- `frontend/src/lib/catalogue.ts` - `ProductDetail` types, `parseId`, `pickVariant`, `getProduct`.
+- `frontend/src/components/ProductCard.tsx` - the title is a link to the product page in the current language (one link per card, stretched over the whole card in CSS).
+- `frontend/src/app/[locale]/search/page.tsx` - removed a second copy of the 100-character keyword cut that `parseFilters` already makes.
+- `frontend/messages/en.json`, `hi.json` - new `Product` strings. Hindi is a draft and needs human review (D-14).
+- `frontend/src/app/globals.css` - styles for the page and the card link.
+
+### Verification tooling
+
+- `verify/docs/verify-docs.mjs` - the check "Limits and languages documented in README match the code" now looks for the keyword cut in `frontend/src/lib/catalogue.ts`, where it is made, instead of in the search page.
+- `verify/docs/selftest.mjs` - new situation: the keyword cut in `catalogue.ts` is changed to 250 and the check must notice (39 situations, was 38).
 
 ### Tests
 
-- `frontend/src/lib/catalogue.test.ts` (new), `frontend/src/components/search.test.tsx` (new), `frontend/src/app/pages.test.tsx` (search tests rewritten): empty, error (network and backend 500), bad parameters, Hindi, escaping, paging, axe checks.
-- `frontend/scripts/smoke.mjs` - 14 new checks through the stand-in backend: products really are in the HTML, prices, discount, sold-out mark, image, escaping, filters reach the backend in paise, Hindi, empty state, backend error, backend down.
+- `frontend/src/components/product-detail.test.tsx` (new, 25 tests), `frontend/src/test/fixtures.ts` (new), page tests in `frontend/src/app/pages.test.tsx`, and additions to `catalogue.test.ts` and `search.test.tsx`: found, variant switching, default variant, unknown variant, sold-out, all variants sold out, no variants, no size or colour, Not returnable, one-day window, no image, backend 404 / 500 / 400 / unreachable, programming error not hidden, Hindi, escaping, bad ids (`abc`, `-1`, `0`, `1.5`, `1e3`, a 20-digit number) with no call to the backend, axe checks in English and Hindi.
+- `frontend/scripts/smoke.mjs` - 27 new checks (72 in total, was 45) against the stand-in backend: product text in the HTML, rupee prices, variant links and `?variant=`, sold-out variant, disabled button, escaping, Hindi and `lang=hi` reaching the backend, 404 in both languages, bad ids without a backend call, backend error, backend down.
 
 ## Test Evidence
 
 Run with `node run-all.mjs --publish` in `verify/` on the working tree of this
 branch before the commit. Logs: `verify/reports/logs/`. Result: **15 of 15 steps
-passed.** Step 6 (production build) first hit a OneDrive file lock, was retried
-once by the runner, and passed unchanged.
+passed.** Step 6 (production build) hit a OneDrive file lock once and passed on
+the runner's automatic retry, unchanged. An earlier run of the same code failed
+step 7 because one new smoke check was wrong (it looked for "% off" text that is
+also inside the page's embedded language data); the check was corrected, not the
+gate.
 
 ```text
 Backend:   Tests run: 206, Failures: 0, Errors: 0, Skipped: 0
            All coverage checks have been met. (97.6% lines, 86.8% branches; gate 95% / 84%)
-Frontend:  Test Files  13 passed (13)
-           Tests  160 passed (160)
-           Statements 99.55%, Branches 97.87%, Functions 100%, Lines 99.48%
+Frontend:  Test Files  14 passed (14)
+           Tests  227 passed (227)   (was 160)
+           Statements 99.62%, Branches 98.43%, Functions 100%, Lines 99.55%
            (gate 97 lines / 95 functions / 92 branches / 97 statements)
-Smoke:     All smoke checks passed. (45 checks, was 31)
+Smoke:     All smoke checks passed. (72 checks, was 45)
 Scans:     npm audit: found 0 vulnerabilities; OSV: no known vulnerabilities in 130 dependencies
-Documents: 39 passed, 0 failed; 9 diagrams, 0 invalid; self-test passed (38 situations)
+Documents: 39 passed, 0 failed; 9 diagrams, 0 invalid; self-test passed (39 situations)
 ```
 
 The backend was not changed. After the suite, the dev servers were restarted
-against the seeded backend and `/en/search?q=phone` returned 20 product cards
-("48 products found") in the HTML, with rupee prices.
+against the seeded backend and a real product page was fetched (see the final
+report of the change for the address and what it showed).
 
 ## Known Limitations
 
-- **Stacked PR.** PR 1 is not merged; merge it first, then retarget this PR to `main`.
-- **Product titles are not links** until the detail page (T14) exists.
-- **Hindi text** is a draft and needs a native review (D-14). In Hindi, a count of 0 reads "0 उत्पाद मिला" because Hindi plural rules treat 0 and 1 alike.
-- **Colour contrast** of the new styles is not machine-checked (T38). Layout on real phones was not judged by a person.
-- **No "in stock only" filter** in the page yet, although the API supports `inStock`.
-- **A price range typed the wrong way round is swapped** rather than rejected; say if you prefer an error message.
-- **Document check path.** The check "Limits and languages documented in README match the code" looks for the 100-character cut in `search/page.tsx`, so the page repeats the cut that `parseFilters` already makes. The check could be pointed at `lib/catalogue.ts` instead; it was not changed.
-- Known limits of PR 1 (CI never ran on GitHub, Docker not installed, rate limiting scope, payment in transaction) are unchanged.
+- **Stacked PR.** PR 1 and PR 2 are not merged; merge them first, then retarget this PR to `main`.
+- **FR-1.5 is partly met: images do not change with the variant.** The API returns only the product's images. The database has a `variant_id` column on `product_image`, but the API does not return it and the seed does not fill it. Price, M.R.P., discount and stock do change. Changing this needs a backend change, which was not made.
+- **Add to cart is disabled for every variant** (in stock or not) because the cart is task T17. Sold-out variants say they cannot be added (FR-1.6).
+- **Variants are a flat list** of size and colour combinations, not two separate pickers. This is exact for the data and needs no JavaScript.
+- **Exact stock is not shown**, only "In stock", "Only a few left" (1 to 5 units) and "Out of stock", because the API does not expose it.
+- **The page has no product-specific browser title** or share preview yet; the site-wide title is used.
+- **A backend failure returns HTTP 200** with the plain error message, as the search page does (D-22), not a 5xx status.
+- **Hindi text** is a draft and needs a native review (D-14). Product text in Hindi comes from the machine-translated seed.
+- **Colour contrast** and the look on real phones are not machine-checked (T38).
+- Known limits of PR 1 and PR 2 (CI never ran on GitHub, Docker not installed, rate limiting scope, payment in transaction, no "in stock only" filter) are unchanged.
 
 ## Reviewer Checklist
 
-- [ ] Searching for "phone" or "kurta" shows product cards with names and rupee prices.
-- [ ] Filters and sort change the address and the results, with JavaScript off too.
-- [ ] Empty state, backend-down message and Hindi pages look right.
-- [ ] Prices use `formatPaise` only; the page sends paise to the API.
-- [ ] All text is escaped (see the smoke check with markup in a product title).
+- [ ] Clicking a product name or picture in search opens `/en/products/{id}` (and `/hi/...` in Hindi).
+- [ ] Choosing another size or colour changes the price, discount and stock, with JavaScript off too.
+- [ ] A sold-out variant is marked, and Add to cart is disabled with the reason.
+- [ ] A product in a category with a 0-day return window says "Not returnable".
+- [ ] `/en/products/abc`, `/en/products/-1` and an unknown id show the localised "Page not found".
+- [ ] Prices use `formatPaise` only; all text is escaped.
 - [ ] Coverage gates were not lowered; `node run-all.mjs` in `verify/` gives 15 of 15.
-- [ ] Documents agree: FR-1.1 to FR-1.3, section 6.1, D-22, T13.
+- [ ] Documents agree: FR-1.4 to FR-1.6, D-23, T14.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

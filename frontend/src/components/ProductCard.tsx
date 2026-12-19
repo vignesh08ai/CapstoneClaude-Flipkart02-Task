@@ -1,5 +1,6 @@
 import { useLocale, useTranslations } from "next-intl";
 import Image from "next/image";
+import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
 import { isShowableImage, type ProductSummary } from "@/lib/catalogue";
 import { formatPaise } from "@/lib/money";
@@ -20,7 +21,10 @@ export default function ProductCard({ product }: { product: ProductSummary }) {
           <span className="muted">{t("noImage")}</span>
         )}
       </div>
-      <h3 className="product-title">{product.title}</h3>
+      <h3 className="product-title">
+        {/* One link per card: its ::after covers the whole card (see globals.css), so the picture and the text are all clickable. */}
+        <Link href={`/products/${product.id}`}>{product.title}</Link>
+      </h3>
       <p className="product-brand muted">{product.brand}</p>
       <p className="product-price">
         <strong>{formatPaise(product.pricePaise, locale)}</strong>

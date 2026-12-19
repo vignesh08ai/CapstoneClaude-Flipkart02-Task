@@ -131,3 +131,57 @@ export function isShowableImage(url: string | null | undefined): url is string {
     return false;
   }
 }
+
+/** Response of GET /api/v1/products/{id} (ProductDetailResponse in the backend). Prices are integer paise. */
+export interface ProductVariant {
+  id: number;
+  sku: string;
+  size: string | null;
+  colour: string | null;
+  pricePaise: number;
+  mrpPaise: number;
+  discountPercent: number;
+  inStock: boolean;
+  /** True when 1 to 5 units remain. The exact stock is never sent. */
+  lowStock: boolean;
+}
+
+export interface ProductDetail {
+  id: number;
+  title: string;
+  description: string | null;
+  brand: string;
+  category: { slug: string; name: string };
+  seller: { id: number; name: string };
+  specs: { name: string; value: string }[];
+  avgRating: number;
+  ratingCount: number;
+  /** 0 means the product cannot be returned (FR-5.3). */
+  returnWindowDays: number;
+  returnable: boolean;
+  images: { url: string; alt: string | null }[];
+  variants: ProductVariant[];
+}
+
+const MAX_ID = 999_999_999_999_999; // 15 digits: always a safe integer, and far inside the backend's long
+
+/** A product or variant id from the address. Anything that is not a positive whole number gives undefined. */
+export function parseId(raw: string | string[] | undefined): number | undefined {
+  const value = first(raw)?.trim();
+  if (value === undefined || !/^\d{1,15}$/.test(value)) return undefined;
+  const n = Number(value);
+  return n > 0 && n <= MAX_ID ? n : undefined;
+}
+
+/**
+ * The variant to show: the one asked for in the address if it belongs to this product, otherwise the
+ * cheapest one that is in stock (the API lists variants cheapest first), otherwise the first.
+ */
+export function pickVariant(variants: ProductVariant[], requestedId?: number): ProductVariant | undefined {
+  return variants.find((v) => v.id === requestedId) ?? variants.find((v) => v.inStock) ?? variants[0];
+}
+
+/** Fetches one product. A 404 is thrown as an ApiError with status 404 for the page to turn into "not found". */
+export function getProduct(id: number, locale: AppLocale): Promise<ProductDetail> {
+  return apiGet<ProductDetail>(`/api/v1/products/${id}`, { lang: locale }, { cache: "no-store" });
+}

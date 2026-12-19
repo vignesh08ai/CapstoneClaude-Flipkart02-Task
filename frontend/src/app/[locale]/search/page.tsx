@@ -13,9 +13,8 @@ type Props = {
 export default async function SearchPage({ params, searchParams }: Props) {
   const locale = requireLocale((await params).locale);
   setRequestLocale(locale);
-  const parsed = parseFilters(await searchParams);
-  // parseFilters already limits the keyword; this keeps the backend's 100-character limit visible at the page boundary too.
-  const filters = { ...parsed, q: parsed.q?.slice(0, 100) };
+  // parseFilters (src/lib/catalogue.ts) trims the keyword and cuts it to the backend's 100-character limit.
+  const filters = parseFilters(await searchParams);
 
   let data: SearchResponse | undefined;
   try {

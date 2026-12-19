@@ -307,6 +307,7 @@ a {
 }
 
 .product-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   padding: 0.75rem;
@@ -354,6 +355,123 @@ a {
   color: var(--text);
 }
 
+.product-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.product-title a:hover {
+  text-decoration: underline;
+}
+
+/* Stretches the title link over the whole card so the picture is clickable too, with a single link for keyboards and screen readers. */
+.product-title a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+/* ---- product detail ---- */
+
+.product-detail h1 {
+  margin-bottom: 0.25rem;
+}
+
+.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space);
+  margin: var(--space) 0;
+}
+
+.gallery-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gallery-list li:first-child {
+  flex: 1 0 100%;
+}
+
+.gallery-list img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.gallery-list li:not(:first-child) {
+  width: 6rem;
+}
+
+.detail-price strong {
+  font-size: 1.6rem;
+}
+
+.variant-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 var(--space);
+  padding: 0;
+  list-style: none;
+}
+
+.variant-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 1rem;
+  color: var(--text);
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* The chosen variant is shown by a thick border and bold text, not by colour alone. */
+.variant-link.selected {
+  font-weight: 700;
+  border: 3px solid var(--text);
+}
+
+.stock {
+  font-weight: 600;
+}
+
+.add-to-cart {
+  min-height: var(--tap);
+  padding: 0 1.5rem;
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.add-to-cart:disabled {
+  cursor: not-allowed;
+}
+
+.spec-list > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) 2fr;
+  gap: var(--space);
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.spec-list dt {
+  font-weight: 600;
+}
+
+.spec-list dd {
+  margin: 0;
+}
+
 .notice {
   padding: var(--space);
   border: 1px solid var(--border);
@@ -387,6 +505,11 @@ a {
 @media (min-width: 48rem) {
   .results-layout {
     grid-template-columns: 16rem minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .detail-layout {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     align-items: start;
   }
 

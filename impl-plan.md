@@ -18,9 +18,10 @@ Derived from `architecture.md` (with decisions D-1 to D-8 from `design-review.md
 | T09 | Done | Schema (V2), importer, and generated seed of 504 products. Import format is tab-separated (TSV), not CSV, so values can contain commas |
 | T10 | Done | `GET /api/v1/products`. Search uses trigram matching, see D-15 |
 | T11 | Done | `GET /api/v1/products/{id}` |
-| T13 | Done | `/en/search` and `/hi/search`: server-rendered product cards (picture, price, M.R.P. and % off, rating, out-of-stock), filter panel (category, brand, price, rating) and sort as a GET form driven by the address, paging, empty state and plain error state. Hindi text pending review (D-14). Product titles do not link yet (T14). See D-22 |
+| T13 | Done | `/en/search` and `/hi/search`: server-rendered product cards (picture, price, M.R.P. and % off, rating, out-of-stock), filter panel (category, brand, price, rating) and sort as a GET form driven by the address, paging, empty state and plain error state. Hindi text pending review (D-14). Product titles link to the product page (T14). See D-22 |
+| T14 | Done | `/en/products/{id}` and `/hi/products/{id}`: server-rendered images, title, brand, seller, specifications, price with M.R.P. and % off, stock state, return window or "Not returnable" (FR-5.3), and a variant chooser made of plain links (`?variant=ID`, works without JavaScript). Sold-out variants are marked; Add to cart is shown disabled with a note because the cart is T17 (FR-1.6). Unknown or invalid ids give the localised not-found page; a failing backend gives a plain error. **Images do not change with the variant**: the API returns only product-level images (FR-1.5 partly met). Hindi text pending review (D-14). See D-23 |
 
-All other tasks are not started. 206 backend and 160 frontend automated tests pass, plus 45 end-to-end smoke checks.
+All other tasks are not started. 206 backend and 227 frontend automated tests pass, plus 72 end-to-end smoke checks.
 
 **Code review before the first pull request (see `code-review.md`):** 13 findings fixed, with coverage gates, a dependency
 check and a smoke test added to CI. Parts of later tasks are already done as a result: from **T37** (rate limit on session

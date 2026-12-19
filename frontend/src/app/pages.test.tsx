@@ -3,10 +3,12 @@ import { Suspense } from "react";
 import { axe } from "@/test/axe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppLocale } from "@/i18n/routing";
+import { productDetail } from "@/test/fixtures";
 import { renderWithIntl } from "@/test/render";
 import CatchAll from "./[locale]/[...rest]/page";
 import NotFound from "./[locale]/not-found";
 import HomePage from "./[locale]/page";
+import ProductPage from "./[locale]/products/[id]/page";
 import SearchPage from "./[locale]/search/page";
 import type { RawParams } from "@/lib/catalogue";
 
@@ -162,6 +164,100 @@ describe("search page", () => {
   it("has no accessibility violations with results", async () => {
     backend(result());
     const { container } = await renderSearch({ q: "kurta" });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("product detail page", () => {
+  const backend = (body: unknown, status = 200) =>
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(body), { status }));
+  async function renderProduct(id: string, raw: RawParams = {}, locale: AppLocale = "en") {
+    const ui = await ProductPage({ params: Promise.resolve({ locale, id }), searchParams: Promise.resolve(raw) });
+    return renderWithIntl(ui, locale);
+  }
+  const sent = (spy: ReturnType<typeof backend>) => new URL(String(spy.mock.calls[0][0]), "http://x");
+  const is404 = expect.objectContaining({ digest: expect.stringContaining("404") });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("fetches the product from the backend and shows it", async () => {
+    const spy = backend(productDetail());
+    await renderProduct("1");
+
+    expect(screen.getByRole("heading", { level: 1, name: "Kiraya Eco Kurta" })).toBeInTheDocument();
+    expect(screen.getByText("₹1,299")).toBeInTheDocument();
+    expect(sent(spy).pathname).toBe("/api/v1/products/1");
+    expect(sent(spy).searchParams.get("lang")).toBe("en");
+    expect(setRequestLocale).toHaveBeenCalledWith("en");
+  });
+
+  it("shows the variant named in the address", async () => {
+    backend(productDetail());
+    await renderProduct("1", { variant: "12" });
+    expect(screen.getByText("₹1,499.50")).toBeInTheDocument();
+    expect(screen.getByText("Only a few left")).toBeInTheDocument();
+  });
+
+  it("shows a sold-out variant as unavailable", async () => {
+    backend(productDetail());
+    await renderProduct("1", { variant: "13" });
+    expect(screen.getByRole("button", { name: "Add to cart" })).toBeDisabled();
+    expect(screen.getAllByText(/Out of stock/).length).toBeGreaterThan(0);
+  });
+
+  it("ignores a bad variant in the address and shows the default one", async () => {
+    backend(productDetail());
+    await renderProduct("1", { variant: "abc" });
+    expect(screen.getByText("₹1,299")).toBeInTheDocument();
+  });
+
+  it("asks for Hindi content and shows Hindi interface text", async () => {
+    const spy = backend(productDetail({ title: "कीराया इको कुर्ता" }));
+    await renderProduct("1", {}, "hi");
+    expect(sent(spy).searchParams.get("lang")).toBe("hi");
+    expect(screen.getByRole("heading", { level: 1, name: "कीराया इको कुर्ता" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "कार्ट में जोड़ें" })).toBeDisabled();
+  });
+
+  it("shows the not-found page when the backend says the product does not exist", async () => {
+    backend({ code: "PRODUCT_NOT_FOUND", message: "Product not found" }, 404);
+    await expect(renderProduct("999")).rejects.toEqual(is404);
+  });
+
+  it.each([["abc"], ["-1"], ["0"], ["1.5"], ["99999999999999999999"], ["1e3"], ["%20"]])(
+    "treats %j as not found without asking the backend",
+    async (id) => {
+      const spy = backend(productDetail());
+      await expect(renderProduct(id)).rejects.toEqual(is404);
+      expect(spy).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects an unsupported language", async () => {
+    backend(productDetail());
+    await expect(renderProduct("1", {}, "fr" as AppLocale)).rejects.toEqual(is404);
+  });
+
+  it.each([
+    ["the server cannot be reached", () => vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"))],
+    ["the backend answers with an error", () => backend({ code: "INTERNAL_ERROR", message: "Something went wrong" }, 500)],
+    ["the backend refuses the request", () => backend({ code: "VALIDATION_FAILED", message: "bad" }, 400)],
+  ])("shows a plain-language error when %s", async (_name, arrange) => {
+    arrange();
+    await renderProduct("1", { variant: "12" });
+    expect(screen.getByRole("alert")).toHaveTextContent("We could not load this product");
+    expect(screen.queryByText(/TypeError|fetch failed|INTERNAL_ERROR/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/en/products/1?variant=12");
+  });
+
+  it("does not hide a programming error as a 'try again' message", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("not json", { status: 200 }));
+    await expect(renderProduct("1")).rejects.toThrow(SyntaxError);
+  });
+
+  it("has no accessibility violations", async () => {
+    backend(productDetail());
+    const { container } = await renderProduct("1");
     expect(await axe(container)).toHaveNoViolations();
   });
 });
