@@ -45,11 +45,12 @@ Derived from `architecture.md` (with decisions D-1 to D-8 from `design-review.md
 
 | ID | Task | Pri | Size | Depends on | Reqs |
 |---|---|---|---|---|---|
-| T15 | Pricing interface (subtotal, discount, delivery charge) with a **placeholder rule set** | P0 | S | T09 | FR-2.2 |
+| T15 | Pricing calculation: product discount (MRP vs price), delivery ₹40 per shipment free at ₹500 or more, integer paise rounding, COD with no fee | P0 | M | T09 | FR-2.2, 2.5, 2.9, 2.10 |
+| T15a | Coupons: table, validation (window, minimum value, usage limit), apply and remove, one per cart, proportional sharing across lines | P1 | M | T15 | FR-2.6 to 2.8 |
 | T16 | Registered-user cart API in PostgreSQL: add, update, remove, stock limit | P0 | M | T08, T15 | FR-2.1, 2.4 |
 | T17 | Guest cart in Redis with AOF persistence and 30-day TTL | P0 | M | T07, T15, T02 | FR-2.3 |
 | T18 | Guest-to-user cart merge on login | P1 | S | T16, T17 | FR-2.3 |
-| T19 | Frontend cart: line editing, live totals, stock-limit messages | P0 | M | T16 or T17, T06 | FR-2.x |
+| T19 | Frontend cart: line editing, % off display, coupon entry and removal, per-shipment delivery charge, live totals, stock-limit messages | P0 | M | T16 or T17, T15a, T06 | FR-2.x |
 
 ### Phase 4: Checkout and orders (critical path)
 
@@ -58,7 +59,7 @@ Derived from `architecture.md` (with decisions D-1 to D-8 from `design-review.md
 | T20 | Order schema: order, sub-order, order line (with copied return window), payment attempts, status events, return request | P0 | M | T09 | FR-3.x, FR-4.x |
 | T21 | Inventory module: conditional `UPDATE ... WHERE available >= n`, ordered by variant id, `CHECK (available >= 0)` | P0 | M | T09 | FR-3.3, NFR-2 |
 | T22 | Mock payment adapter: `authorize`, `capture`, `void`, `refund` for UPI, card, COD; configurable failures and delays; 3 s timeout | P0 | M | T04 | FR-3.2, 3.5 |
-| T23 | `placeOrder`: idempotency with request hash, price and stock re-validation, split into sub-orders per seller, deduct stock, authorize, commit, void on commit failure | P0 | L | T20, T21, T22, T15, T07 | FR-3.3 to 3.7 |
+| T23 | `placeOrder`: idempotency with request hash, price, coupon and stock re-validation, split into sub-orders per seller, deduct stock, increment coupon usage, authorize, commit, void on commit failure | P0 | L | T20, T21, T22, T15, T15a, T07 | FR-3.3 to 3.7 |
 | T24 | Concurrency test: many parallel buyers for stock of 1; failure paths roll back stock | P0 | M | T23 | NFR-2 |
 | T25 | Frontend checkout: address form with PIN validation, payment choice, price-changed and out-of-stock handling, confirmation page | P0 | L | T23, T19, T06 | FR-3.1, 3.2, 3.7 |
 
@@ -87,7 +88,7 @@ Derived from `architecture.md` (with decisions D-1 to D-8 from `design-review.md
 |---|---|---|---|---|---|
 | T35 | Infrastructure as code: containers, load balancer (2+ instances across zones), Multi-AZ PostgreSQL, Redis with replica, CDN and object storage | P1 | L | T01 | NFR-3, 4 |
 | T36 | Backups with point-in-time recovery and a **restore drill** proving RPO <= 5 min and RTO <= 1 h | P1 | M | T35 | NFR-4 |
-| T37 | Security pass: rate limits on search and lookup, PII kept out of logs, encryption at rest, retention job, dependency scan | P1 | M | T29, T35 | NFR-8 |
+| T37 | Security pass: rate limits on search and lookup, login throttling and lockout, password hashing and breached-password check, security headers, PII kept out of logs, encryption at rest, secrets manager, retention job, audit log, dependency scan in CI, OWASP ZAP scan | P1 | L | T29, T35 | NFR-8 to 8d |
 | T38 | Accessibility audit (automated and manual) against WCAG 2.1 AA | P1 | M | T25, T30, T34 | NFR-5 |
 | T39 | Hindi content and search check with real Hindi and Hinglish queries | P1 | M | T10, T13 | NFR-7 |
 | T40 | Load test: 100 concurrent users at 3x headroom; search p95 < 1 s, page load < 3 s | P1 | M | T25, T30, T35 | NFR-1 |
@@ -151,7 +152,7 @@ Suggested milestones:
 
 | ID | Blocker | Blocks | What happens meanwhile |
 |---|---|---|---|
-| B-1 | **Discount and delivery-charge rules are undefined** | T15 final rules, and therefore correct totals in T16, T17, T19, T23, T25 | Build T15 with a placeholder (no discount, flat delivery charge) behind the interface. **Cannot be marked done** until the rules are supplied |
+| ~~B-1~~ | ~~Discount and delivery-charge rules~~ **Resolved:** defined in `requirements.md` FR-2.5 to 2.10. Three small rounding and refund assumptions still need your confirmation | none | T15 and T15a can start once their dependencies finish |
 | B-2 | **Return window per category is undefined** | T32 data, and T33 acceptance testing | Build the mechanism; load a placeholder table (for example 7 days everywhere). Replace with real values before release |
 | B-3 | **Retention period for personal data is undefined** | T37 retention job | Build the job with a configurable value; set it before release |
 | B-4 | **Hindi product text source** (who writes or supplies translations) | T39, and a complete NFR-7 | English fallback works; Hindi content is needed for a real test |

@@ -13,7 +13,7 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 | Returns | Eligible return window is configurable per product category |
 | Order status updates | Produced via internal API / simulated events; UI polls or refreshes |
 | Notifications | Email/SMS out of scope |
-| Scale | 100 concurrent users (assumption: "100" read as concurrent users) |
+| Scale | 100 concurrent users (confirmed) |
 | Locale | INR currency, Indian addresses, English + Hindi |
 
 ## 2. Functional Requirements
@@ -31,6 +31,12 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 - **FR-2.2** The cart shows real-time subtotal, discounts and estimated delivery charges, recalculated on every change.
 - **FR-2.3** The cart persists across page reloads and sessions (guest cart via browser identifier; registered users' cart stored server-side). A guest cart merges into the user's cart on login.
 - **FR-2.4** Quantity is limited to available stock; the user is told when the limit is reached.
+- **FR-2.5 Product discount.** Each variant has a list price (MRP) and a selling price. The difference is shown as "% off" and is always applied.
+- **FR-2.6 Coupons.** The user can enter one coupon code in the cart or at checkout. A coupon is either a percentage or a flat amount, and has an optional maximum discount, a minimum order value, a validity period and a usage limit. Invalid, expired or ineligible codes show a clear reason. The user can remove a coupon.
+- **FR-2.7 Discount combination.** The product discount always applies. At most one coupon applies on top. Totals never go below zero.
+- **FR-2.8 Coupon on split orders.** The coupon discount is shared across items in proportion to their value, so each seller shipment has a correct total (needed for refunds and delivery-charge checks).
+- **FR-2.9 Delivery charge.** A flat ₹40 per seller shipment, free when that shipment's value (after discounts) is ₹500 or more. The cart shows the charge per shipment and the total.
+- **FR-2.10 COD.** Cash on Delivery has no extra fee and no order-value limit.
 
 ### 2.3 Checkout
 - **FR-3.1** Users can enter/select a delivery address (guests enter name, phone, email, address with PIN code validation).
@@ -65,7 +71,11 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 | NFR-5 | Accessibility | WCAG 2.1 AA compliance |
 | NFR-6 | Responsiveness | Usable on mobile, tablet and desktop browsers |
 | NFR-7 | Localisation | Prices in INR (₹, Indian number format); Indian address format with PIN validation; UI in English and Hindi |
-| NFR-8 | Security (baseline, assumed) | HTTPS only; input validation; no real card data stored; guest order lookup protected against enumeration |
+| NFR-8 | Security: transport and input | HTTPS only with HSTS; security headers (CSP, X-Content-Type-Options, frame protection); server-side validation of all input; protection against the OWASP Top 10 (injection, XSS, CSRF) |
+| NFR-8a | Security: authentication | Passwords hashed with Argon2id or bcrypt; minimum length and breached-password check; login throttling and temporary lockout after repeated failures; session cookies httpOnly, Secure and SameSite; session expiry and logout invalidation |
+| NFR-8b | Security: access control | Users can only read and change their own carts, orders and returns; guest order lookup needs order ID plus phone/email, returns a generic "not found", and is rate limited; internal status endpoint needs a service credential and is not reachable from the internet |
+| NFR-8c | Security: data protection | Personal data (name, phone, email, address) encrypted at rest and never written to logs; no real card data stored; defined retention period with automated deletion; secrets kept in a secrets manager, not in code |
+| NFR-8d | Security: assurance | Dependency vulnerability scanning in CI; audit log of order, cancel, return and refund actions; security tests (OWASP ZAP or equivalent) before release |
 | NFR-9 | Usability | Clear error messages and loading states for all flows |
 
 ## 4. Out of Scope
@@ -73,9 +83,10 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 - Native mobile apps
 - Real payment gateway and real logistics integration
 - Email/SMS/push notifications
+- Automatic cart-level offers, payment-method offers, COD fees or limits, and delivery rates by PIN code or weight
 
 ## 5. Assumptions and Open Items
-- "100" for scale was interpreted as 100 concurrent users; confirm.
-- Security was not selected as a focus area; only a baseline is included. Confirm whether fuller requirements are needed.
+- Scale is **confirmed** as 100 concurrent users.
+- Security requirements were **expanded on the owner's request** (NFR-8 to NFR-8d). The retention period for personal data is still to be defined.
 - Default return windows per category need to be provided by the business (e.g. a configuration table).
-- Discount rules and delivery-charge rules are not defined in the source and need definition.
+- Discount and delivery-charge rules are now defined (FR-2.5 to FR-2.10). Assumptions I made in the detail that you did not specify: coupon rounding is to the nearest paisa with the remainder given to the largest line; refunds for a cancelled or returned item include its share of the coupon discount; a refunded item does not retroactively add a delivery charge to its shipment. Confirm or correct these.

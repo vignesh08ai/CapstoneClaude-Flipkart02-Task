@@ -80,7 +80,7 @@ flowchart TB
 | **Identity & guest session** | Optional registration/login; issues signed guest session token; merges guest cart into user cart on login; guest order lookup (order ID + phone/email) with rate limiting and a generic "not found" response so order IDs cannot be probed. Also authenticates internal callers (service token) for the status-event endpoint, which is never exposed publicly | FR-2.3, FR-4.1, NFR-8 |
 | **Catalogue & search** | Products, variants, categories, brands, sellers, ratings; keyword search and combined filters (category, price, brand, rating); sorting and pagination | FR-1.1 to FR-1.6 |
 | **Cart** | Add/update/remove lines; limit quantity to stock; compute subtotal, discounts, delivery estimate through a pricing service. Registered carts persist in PostgreSQL; guest carts persist in Redis (AOF) with a 30-day TTL | FR-2.x |
-| **Pricing (inside Cart/Checkout)** | Discount and delivery-charge calculation behind an interface, so rules (still undefined) can be plugged in | FR-2.2 |
+| **Pricing (inside Cart/Checkout)** | Single calculation used by cart and checkout, behind an interface: product discount (MRP vs selling price), one coupon (validated for window, minimum value, usage limit), coupon shared across lines in proportion to value, delivery ₹40 per seller shipment free at ₹500 or more after discounts, integer paise with remainder to the largest line. Coupon `used_count` is incremented inside the order transaction so the usage limit cannot be exceeded | FR-2.2, FR-2.5 to 2.10 |
 | **Inventory** | Stock per variant; atomic decrement at order placement; restore on cancel/return; prevents overselling | FR-3.3, FR-3.4, FR-5.1, NFR-2 |
 | **Checkout & Order** | Address capture and PIN validation; re-validates cart prices and stock at placement; splits the cart into one **sub-order per seller**; creates the order, sub-orders and lines in one transaction together with inventory deduction; idempotent placement; confirmation | FR-3.x |
 | **Payment adapter (mock)** | Same interface a real gateway would use (`authorize`, `capture`, `refund`); simulates UPI/card success, failure, pending; COD handled as pay-on-delivery | FR-3.2, FR-3.5, FR-5.4 |
@@ -103,7 +103,9 @@ erDiagram
     PRODUCT { int id string title text description jsonb specs numeric avg_rating int rating_count }
     PRODUCT_TRANSLATION { int product_id string locale string title text description }
     VARIANT ||--|| INVENTORY : tracks
-    VARIANT { int id string size string colour bigint price_paise string sku }
+    VARIANT { int id string size string colour bigint mrp_paise bigint price_paise string sku }
+    COUPON ||--o{ ORDER : applied_to
+    COUPON { string code string type bigint value bigint max_discount_paise bigint min_order_paise timestamp valid_from timestamp valid_to int usage_limit int used_count }
     INVENTORY { int variant_id int available int version }
     USER ||--o{ ORDER : places
     USER ||--o| CART : owns
