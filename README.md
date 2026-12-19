@@ -16,7 +16,7 @@ Customer-facing e-commerce platform: catalogue and search, cart and checkout, or
 | Path | Contents |
 |---|---|
 | `backend/` | Spring Boot 4 / Java 21 modular monolith (Maven) |
-| `docker-compose.yml` | Local PostgreSQL and Redis (optional for tests) |
+| `docker-compose.yml` | Local PostgreSQL (Redis is optional and not used yet; tests need neither) |
 | `.github/workflows/ci.yml` | CI: build and test the backend |
 
 | `frontend/` | Next.js 16 / React 19 / TypeScript web app, English and Hindi (npm) |

@@ -36,7 +36,7 @@ Severity: **High** = would cause wrong behaviour or a rework of the design. **Me
 | ID | Decision | Rationale | Decided by |
 |---|---|---|---|
 | D-1 | One sub-order per seller; status, cancel and tracking per sub-order; returns per order line | Sellers ship separately; per-category return windows | Owner |
-| D-2 | Keep Redis, with guest carts stored in it (AOF persistence, failover replica) | Owner preference. Trade-off: Redis becomes an availability dependency for cart and checkout | Owner |
+| ~~D-2~~ | ~~Keep Redis, with guest carts stored in it~~ **Superseded by D-17** | | Owner |
 | D-3 | Backend: Java 21 + Spring Boot | Transaction support, mature ecosystem | Owner |
 | D-4 | Keep a single transaction for stock deduction and payment, **for the mock gateway only**; redesign to reserve, pay, confirm before any real gateway | Simplest correct design today; known limit recorded | Owner |
 | D-5 | Frontend: Next.js with server-side rendering | SEO and performance for product pages | Reviewer, accepted by owner |
@@ -49,6 +49,7 @@ Severity: **High** = would cause wrong behaviour or a rework of the design. **Me
 | D-12 | AWS, ap-south-1 (Mumbai) | Data stays in India; fits the architecture | Owner (delegated) |
 | D-13 | Generated seed catalogue (about 500 products), CSV import for real data later | No real data supplied | Owner (delegated) |
 | D-14 | Hindi: human-translated UI, machine-translated seed text sampled by a Hindi speaker | Balances cost and quality | Owner (delegated) |
+| D-17 | **Guest sessions only: no registration or login.** The session, cart and "my orders" list are stored in PostgreSQL; Redis is dropped from the first release and may return later only as a cache. Supersedes D-2. Removes tasks T08, T16 and T18 | Owner asked for guest sessions only. PostgreSQL storage can be tested today (no Docker), removes Redis as an availability dependency and as a second stateful service | Owner |
 | D-16 | Frontend uses `next-intl` instead of `react-i18next`, URLs always start with the language (`/en`, `/hi`), and the browser reaches the backend through a Next.js rewrite of `/api/*` (same origin, no CORS). Changed during implementation (T06) | `next-intl` supports server components and language-prefixed routes directly. Same origin keeps the session cookie and CSRF protection (T07) simple | Implementer, accepted by owner |
 | D-15 | Keyword search uses `pg_trgm` substring matching, not `tsvector` full-text search. Changed during implementation (T10) | Full-text search with the `simple` config only matches whole words, so "shoe" would not find "Shoes". Substring matching supports partial words and Hindi. Measured p95 114 ms on the 504-product seed | Implementer, accepted by owner |
 
@@ -57,7 +58,7 @@ Severity: **High** = would cause wrong behaviour or a rework of the design. **Me
 1. ~~Confirm D-5 and D-8.~~ **Resolved:** both accepted by the owner.
 2. ~~`requirements.md` out of step with the design.~~ **Resolved:** FR-4.2, FR-4.3, FR-5.1, FR-5.2 and FR-5.5 now describe per-shipment status and per-item returns.
 3. **Undefined business rules** (carried over): discount rules, delivery-charge rules, return windows per category, retention period for personal data.
-4. **Remaining risk from D-2:** if Redis is down, guests cannot use the cart or check out. Revisit if running Redis proves costly.
+4. ~~Remaining risk from D-2 (Redis availability).~~ **Gone:** D-17 stores guest carts in PostgreSQL. New accepted limit: a guest who clears cookies or changes device loses the cart and the "my orders" list.
 5. **Remaining risk from D-4:** the payment-in-transaction flow is a known time bomb. It is safe only while the gateway is a mock.
 6. **Hindi search quality** is basic. Test with real Hindi and Hinglish queries early.
 7. **Load test:** verify 100 concurrent users with 3x headroom, and a concurrent checkout test on a stock level of 1 to prove no overselling.

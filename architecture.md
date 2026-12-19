@@ -21,10 +21,10 @@ Why, given the requirements:
 | API style | REST over HTTPS, JSON, OpenAPI spec | Simple, well tooled |
 | Database | PostgreSQL | ACID transactions, row-level locking, full-text search, JSONB for specs |
 | Search | PostgreSQL substring matching on `pg_trgm` GIN indexes: every typed word must appear in the title, brand, description or any translated title (decision D-15) | Handles partial words ("shoe" finds "Shoes") and Hindi without a stemmer. Measured p95 114 ms on 504 products. Move to OpenSearch only if catalogue/traffic grows |
-| Cache / session store | Redis, managed, with persistence (AOF) and a replica with automatic failover | **System of record for guest carts**, plus catalogue read cache and rate-limit counters. Because carts live here, Redis is an availability dependency for cart and checkout (see section 10) |
+| Cache (optional, later) | Redis, only if load tests show a need (task T12) | Not part of the first release (D-17). Guest sessions and carts live in PostgreSQL, so Redis is never the only copy of any data and is not an availability dependency |
 | Object storage / CDN | S3-compatible bucket + CDN | Product images, fast page loads (NFR-1) |
 | Background jobs | In-process scheduler (Spring `@Scheduled`) guarded by a **distributed lock (ShedLock on PostgreSQL)** | Simulated status progression. The lock stops two app instances from running the same job twice |
-| Hosting | **AWS, Mumbai region (ap-south-1)**: containers on ECS Fargate, RDS PostgreSQL Multi-AZ, ElastiCache Redis with replica, S3 + CloudFront | 99.9% availability, backups (NFR-3, NFR-4) |
+| Hosting | **AWS, Mumbai region (ap-south-1)**: containers on ECS Fargate, RDS PostgreSQL Multi-AZ, S3 + CloudFront (ElastiCache Redis only if a cache is added later) | 99.9% availability, backups (NFR-3, NFR-4) |
 | Observability | Structured logs, Prometheus/Grafana or cloud equivalent, health endpoints | Operability |
 | CI/CD | GitHub Actions or equivalent, with automated tests and container build | Repeatable delivery |
 
@@ -53,7 +53,7 @@ flowchart TB
     end
 
     DB[(PostgreSQL<br/>primary + standby)]
-    REDIS[(Redis<br/>sessions, cache)]
+    REDIS[(Redis<br/>optional cache, later)]
     OBJ[(Object storage)]
 
     B --> CDN
@@ -65,7 +65,7 @@ flowchart TB
     RET --> PAY
     JOB --> TRK
     CAT & CART & CHK & INV & TRK & RET & ID --> DB
-    CART & CAT & ID --> REDIS
+    CAT -.-> REDIS
     CDN --- OBJ
 ```
 
@@ -77,9 +77,9 @@ flowchart TB
 | **CDN / object storage** | Serves product images and static bundles | NFR-1 |
 | **Load balancer / gateway** | TLS termination (HTTPS only), routing, health checks, basic rate limiting | NFR-3, NFR-8 |
 | **API layer** | Request validation, authentication/guest-session resolution, error mapping, idempotency-key handling, OpenAPI contract | FR-3.6, NFR-8, NFR-9 |
-| **Identity & guest session** | Optional registration/login; issues signed guest session token; merges guest cart into user cart on login; guest order lookup (order ID + phone/email) with rate limiting and a generic "not found" response so order IDs cannot be probed. Also authenticates internal callers (service token) for the status-event endpoint, which is never exposed publicly | FR-2.3, FR-4.1, NFR-8 |
+| **Guest session** | **No registration or login (D-17).** Creates a guest session on first visit: a random 256-bit token in an httpOnly, Secure, SameSite cookie, stored only as a hash in PostgreSQL, expiring after 30 days of inactivity. The session owns the cart and the orders placed from it. CSRF protection for state-changing requests. Guest order lookup (order ID + phone/email) with rate limiting and a generic "not found" response so order IDs cannot be probed. Also authenticates internal callers (service token) for the status-event endpoint, which is never exposed publicly | FR-2.3, FR-4.1, NFR-8 |
 | **Catalogue & search** | Products, variants, categories, brands, sellers, ratings; keyword search and combined filters (category, price, brand, rating); sorting and pagination | FR-1.1 to FR-1.6 |
-| **Cart** | Add/update/remove lines; limit quantity to stock; compute subtotal, discounts, delivery estimate through a pricing service. Registered carts persist in PostgreSQL; guest carts persist in Redis (AOF) with a 30-day TTL | FR-2.x |
+| **Cart** | Add/update/remove lines; limit quantity to stock; compute subtotal, discounts, delivery estimate through a pricing service. The cart belongs to a guest session and persists in PostgreSQL; it is removed with the session after 30 days of inactivity | FR-2.x |
 | **Pricing (inside Cart/Checkout)** | Single calculation used by cart and checkout, behind an interface: product discount (MRP vs selling price), one coupon (validated for window, minimum value, usage limit), coupon shared across lines in proportion to value, delivery ₹40 per seller shipment free at ₹500 or more after discounts, integer paise with remainder to the largest line. Coupon `used_count` is incremented inside the order transaction so the usage limit cannot be exceeded | FR-2.2, FR-2.5 to 2.10 |
 | **Inventory** | Stock per variant; atomic decrement at order placement; restore on cancel/return; prevents overselling | FR-3.3, FR-3.4, FR-5.1, NFR-2 |
 | **Checkout & Order** | Address capture and PIN validation; re-validates cart prices and stock at placement; splits the cart into one **sub-order per seller**; creates the order, sub-orders and lines in one transaction together with inventory deduction; idempotent placement; confirmation | FR-3.x |
@@ -88,7 +88,7 @@ flowchart TB
 | **Cancellation & returns** | Cancel a sub-order when status is Placed/Packed; return request per order line within the line's category window; refund via payment adapter; return window config per category | FR-5.x |
 | **Scheduler / simulator** | Advances simulated sub-orders through statuses (runs under a distributed lock) | FR-4.4 |
 | **PostgreSQL** | System of record for all domain data; transactions, constraints, backups | NFR-2, NFR-4 |
-| **Redis** | Guest carts (source of truth for guests), hot catalogue queries, rate-limit counters. Catalogue cache and rate limits can be lost safely; **guest carts cannot**, so Redis runs with persistence and a failover replica. If Redis is down, browsing still works from PostgreSQL but guest cart and checkout are unavailable | NFR-1, NFR-3 |
+| **Redis (optional, later)** | Not deployed in the first release. If added (T12) it caches hot catalogue queries and holds rate-limit counters only; it can be lost without losing data, and the system must work without it | NFR-1 |
 
 ## 5. Data Model (core entities)
 
@@ -107,8 +107,9 @@ erDiagram
     COUPON ||--o{ ORDER : applied_to
     COUPON { string code string type bigint value bigint max_discount_paise bigint min_order_paise timestamp valid_from timestamp valid_to int usage_limit int used_count }
     INVENTORY { int variant_id int available int version }
-    USER ||--o{ ORDER : places
-    USER ||--o| CART : owns
+    GUEST_SESSION ||--o{ ORDER : placed_in
+    GUEST_SESSION ||--o| CART : owns
+    GUEST_SESSION { uuid id string token_hash timestamp created_at timestamp last_seen_at timestamp expires_at }
     CART ||--o{ CART_LINE : has
     CART_LINE }o--|| VARIANT : refers
     ORDER ||--o{ SUB_ORDER : split_by_seller
@@ -118,7 +119,7 @@ erDiagram
     ORDER_LINE }o--|| VARIANT : refers
     ORDER_LINE ||--o{ RETURN_REQUEST : may_have
     SELLER ||--o{ SUB_ORDER : fulfils
-    ORDER { uuid id string guest_contact jsonb address bigint total_paise string idempotency_key string request_hash }
+    ORDER { uuid id uuid guest_session_id string guest_contact jsonb address bigint total_paise string idempotency_key string request_hash }
     SUB_ORDER { uuid id uuid order_id int seller_id string status int version timestamp delivered_at }
     ORDER_LINE { uuid id int variant_id int qty bigint unit_price_paise bigint discount_paise int return_window_days }
     PAYMENT { uuid id string method string state bigint amount_paise }
@@ -128,7 +129,7 @@ erDiagram
 Notes:
 - `CATEGORY.return_window_days` is the per-category configurable return window (FR-5.2). It is **copied onto the order line at placement**, so later configuration changes do not alter the window for existing orders.
 - Money is stored as integer **paise** (`bigint`), never floating point. Currency is INR only.
-- `ORDER.idempotency_key` is unique per user or guest session, and `request_hash` stores a hash of the request. Reusing a key with a different payload returns an error instead of a stale order (FR-3.6).
+- `ORDER.idempotency_key` is unique per guest session, and `request_hash` stores a hash of the request. Reusing a key with a different payload returns an error instead of a stale order (FR-3.6).
 - `ORDER.address` is a snapshot, so later address edits do not change past orders.
 - Prices and discounts are copied onto order lines at placement.
 - **Status lives on `SUB_ORDER`.** The customer sees one order with one timeline per seller shipment.
@@ -277,10 +278,10 @@ The customer-facing order status is derived from its sub-orders (for example "Pa
 
 | NFR | How the architecture addresses it |
 |---|---|
-| NFR-1 Performance | Indexed Postgres queries and trigram indexes, Redis cache for hot queries, CDN for images, pagination; load test at 100 users with headroom (e.g. 3x) |
+| NFR-1 Performance | Indexed Postgres queries and trigram indexes, CDN for images, pagination; load test at 100 users with headroom (e.g. 3x) |
 | NFR-2 Integrity | Single-database ACID transactions, conditional stock update, unique idempotency key, `CHECK (available >= 0)` constraint as a last line of defence |
-| NFR-3 Availability | At least 2 stateless app instances across zones behind a load balancer, health checks, rolling deploys, Multi-AZ managed PostgreSQL and Redis with automatic failover. Database migrations must be backward compatible (expand, then contract) so rolling deploys cause no downtime. 99.9% allows about 43 minutes of downtime a month |
-| NFR-4 Durability | Automated daily backups plus point-in-time recovery, tested restores. Targets: **RPO <= 5 minutes, RTO <= 1 hour**. Only guest carts live solely in Redis (AOF persistence); losing them is an accepted business risk |
+| NFR-3 Availability | At least 2 stateless app instances across zones behind a load balancer, health checks, rolling deploys, Multi-AZ managed PostgreSQL with automatic failover. Database migrations must be backward compatible (expand, then contract) so rolling deploys cause no downtime. 99.9% allows about 43 minutes of downtime a month |
+| NFR-4 Durability | Automated daily backups plus point-in-time recovery, tested restores. Targets: **RPO <= 5 minutes, RTO <= 1 hour**. All data, including guest sessions and carts, is in PostgreSQL and covered by the backups |
 | NFR-5 Accessibility | Semantic HTML, keyboard navigation, ARIA for the status timeline and filters, colour contrast checks, automated axe tests in CI plus manual audit |
 | NFR-6 Responsive | Mobile-first CSS, breakpoints for phone/tablet/desktop |
 | NFR-7 Localisation | i18n resource bundles (en, hi), `Intl.NumberFormat('en-IN')` for ₹, PIN code validation (6 digits), UTF-8 end to end |
@@ -297,7 +298,6 @@ flowchart LR
     LB2[Load balancer] --> App1 & App2
     App1 & App2 --> PG[(PostgreSQL primary<br/>zone A)]
     PG -. replication .-> PGS[(Standby<br/>zone B)]
-    App1 & App2 --> RD[(Redis)]
 ```
 Environments: local (Docker Compose), test, production.
 
@@ -307,7 +307,8 @@ Environments: local (Docker Compose), test, production.
 |---|---|
 | Postgres search may not scale or rank as well as a search engine | Keep search behind a `SearchService` interface so OpenSearch can replace it |
 | Single database is a shared dependency | Multi-AZ failover, backups; acceptable at this scale |
-| Redis holds guest carts, so it is an availability dependency for cart and checkout (and a second stateful component to run for only 100 users) | Managed Redis with AOF and failover replica; browsing keeps working without it. Revisit moving guest carts to PostgreSQL if Redis operations become a burden |
+| Guest sessions and carts add write load and rows to PostgreSQL (every first visit creates a session) | Create the session only when a visitor first needs one (adds to cart or places an order), not on every page view; a nightly job deletes sessions expired for 30 days; index on `expires_at` |
+| A guest who clears cookies or switches device loses the cart and the "my orders" list | Accepted (no accounts). Orders stay reachable from any device with the order ID plus phone or email |
 | Payment call inside the DB transaction holds inventory locks | Acceptable only for the mock adapter with a 3 s timeout. Redesign to reserve, pay, confirm before any real gateway (D-4) |
 | Order flow drifts from the stock count if a status event or cancel races | Optimistic locking on `SUB_ORDER.version`; stock restore happens in the same transaction as the cancel |
 | Hindi search quality: PostgreSQL has no Hindi stemming, and users type Hinglish | Substring matching with `pg_trgm` works on Hindi text with no stemmer (implemented, D-15). It does not match spelling variants or Hinglish transliteration ("kurta" vs "कुर्ता"); accept for MVP; OpenSearch if it proves inadequate |
