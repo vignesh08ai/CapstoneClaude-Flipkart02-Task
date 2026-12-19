@@ -2,30 +2,28 @@
 
 **Result: PASS.** 15 of 15 steps passed.
 
-Run on 2026-12-19 against commit `bdbd428` with 29 uncommitted changes, on Windows_NT 10.0.26300, Node v26.15.0, openjdk version 21.0.13.1 2026-11-17 LTS.
+Run on 2026-12-19 against commit `514d8b9` with 3 uncommitted changes, on Windows_NT 10.0.26300, Node v26.15.0, openjdk version 21.0.13.1 2026-11-17 LTS.
 To produce a new one: `cd verify`, `npm install`, then `node run-all.mjs --publish`.
 
 ## 1. Steps
 
 | Step | Result | Time |
 |---|---|---|
-| Backend: build, all unit and integration tests, coverage gate | pass | 70s |
+| Backend: build, all unit and integration tests, coverage gate | pass | 69s |
 | Backend: known vulnerabilities in Maven dependencies (OSV) | pass | 9s |
 | Frontend: lint, including accessibility rules | pass | 2s |
 | Frontend: type check | pass | 2s |
-| Frontend: all tests, accessibility checks, coverage gate | pass | 3s |
-| Frontend: production build | pass (retried 1x after a file lock) | 13s |
+| Frontend: all tests, accessibility checks, coverage gate | pass | 4s |
+| Frontend: production build | pass | 4s |
 | Frontend: end-to-end smoke test of the real build | pass | 2s |
 | Frontend: known vulnerabilities in npm packages (high or worse fails) | pass | 2s |
 | Documents and code: no damaged text (encoding) | pass | 0s |
 | Documents: structure, references, consistency, traceability, facts | pass | 0s |
 | Documents: every diagram is valid | pass | 1s |
 | Documents: Markdown style | pass | 1s |
-| Documents: spelling | pass | 1s |
-| Document checks: self-test (damage a copy, confirm it is noticed) | pass | 7s |
+| Documents: spelling | pass | 2s |
+| Document checks: self-test (damage a copy, confirm it is noticed) | pass | 8s |
 | Verification tooling: known vulnerabilities (moderate or worse fails) | pass | 2s |
-
-A step marked "retried" first failed only because Windows or OneDrive had a file locked, then passed unchanged. This project is stored in a OneDrive folder, which does that now and then; it says nothing about the code.
 
 ## 2. Code
 
@@ -52,9 +50,9 @@ The verification tooling itself has 4 low-severity advisories (a math renderer i
 | Traceability | 3 of 3 |
 | Facts | 12 of 12 |
 
-- 143 files were checked for damaged text (Hindi, ₹ and arrows survive intact).
+- 146 files were checked for damaged text (Hindi, ₹ and arrows survive intact).
 - 9 diagrams were parsed with Mermaid's own grammar; 0 are invalid.
-- 8 documents were spell-checked.
+- 10 documents were spell-checked.
 - The checks themselves were tested: 38 deliberate mistakes (a wrong return window, a missing task, a broken table, a made-up endpoint, a dependency cycle, garbled text and more) were put into a copy of the documents, and every one was noticed by the right check.
 
 ## 4. Requirements: where each one stands
@@ -122,24 +120,24 @@ These are implemented (fully or in part) but no test names them. For some, the b
 
 | Test class | Tests | Failed | Seconds |
 |---|---|---|---|
-| session.GuestSessionIT | 32 | 0 | 0.6 |
-| catalogue.ProductSearchIT | 29 | 0 | 2.7 |
-| catalogue.CatalogueImportValidationIT | 27 | 0 | 1.4 |
-| RequirementsAcceptanceIT | 16 | 0 | 4.5 |
+| session.GuestSessionIT | 32 | 0 | 0.5 |
+| catalogue.ProductSearchIT | 29 | 0 | 2.6 |
+| catalogue.CatalogueImportValidationIT | 27 | 0 | 1.1 |
+| RequirementsAcceptanceIT | 16 | 0 | 3.9 |
 | session.SessionTokensTest | 13 | 0 | 0.1 |
-| common.ApiConventionsIT | 12 | 0 | 0.6 |
-| catalogue.ProductDetailIT | 10 | 0 | 1.1 |
-| catalogue.CatalogueImporterIT | 8 | 0 | 23.3 |
+| common.ApiConventionsIT | 12 | 0 | 0.7 |
+| catalogue.ProductDetailIT | 10 | 0 | 1.3 |
+| catalogue.CatalogueImporterIT | 8 | 0 | 21.5 |
 | common.FixedWindowRateLimiterTest | 8 | 0 | 0.0 |
 | catalogue.importer.CatalogueSeedRunnerIT | 6 | 0 | 2.7 |
 | common.DiscountsTest | 6 | 0 | 0.0 |
-| catalogue.SeedSearchIT | 5 | 0 | 4.4 |
+| catalogue.SeedSearchIT | 5 | 0 | 3.8 |
 | common.ErrorHandlingIT | 5 | 0 | 0.1 |
 | common.RequestHasherTest | 5 | 0 | 0.0 |
-| session.SessionRateLimitIT | 5 | 0 | 1.1 |
-| session.SessionConcurrencyIT | 4 | 0 | 0.6 |
-| catalogue.SearchRobustnessIT | 3 | 0 | 14.1 |
-| common.ApiDocsDisabledIT | 3 | 0 | 0.8 |
+| session.SessionRateLimitIT | 5 | 0 | 0.9 |
+| session.SessionConcurrencyIT | 4 | 0 | 0.2 |
+| catalogue.SearchRobustnessIT | 3 | 0 | 13.4 |
+| common.ApiDocsDisabledIT | 3 | 0 | 0.9 |
 | common.HealthIT | 3 | 0 | 0.0 |
 | common.MigrationIT | 3 | 0 | 0.0 |
 | session.SessionCleanupIT | 3 | 0 | 0.0 |
