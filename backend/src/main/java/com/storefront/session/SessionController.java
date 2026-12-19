@@ -1,6 +1,7 @@
 package com.storefront.session;
 
 import java.time.Instant;
+import java.util.Optional;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
@@ -15,6 +16,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import com.storefront.common.api.ApiException;
+import com.storefront.common.ratelimit.FixedWindowRateLimiter;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -42,27 +46,48 @@ class SessionController {
 
 	private final GuestSessionService sessions;
 	private final SessionCookies cookies;
+	private final FixedWindowRateLimiter creationLimiter;
 
-	SessionController(GuestSessionService sessions, SessionCookies cookies) {
+	SessionController(GuestSessionService sessions, SessionCookies cookies,
+			FixedWindowRateLimiter sessionCreateLimiter) {
 		this.sessions = sessions;
 		this.cookies = cookies;
+		this.creationLimiter = sessionCreateLimiter;
 	}
 
 	@GetMapping
 	@Operation(summary = "Is there a session? Returns the CSRF token when there is one. Never creates a session.")
 	ResponseEntity<SessionResponse> current(HttpServletRequest request) {
-		return noStore(sessions.resolve(cookies.read(request))
-			.map(s -> ResponseEntity.ok().body(SessionResponse.of(s)))
-			.orElseGet(() -> ResponseEntity.ok().body(SessionResponse.inactive())));
+		String token = cookies.read(request);
+		Optional<GuestSessionService.Resolution> found = sessions.resolve(token);
+		if (found.isPresent()) {
+			return existing(found.get(), token);
+		}
+		ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+		if (token != null) {
+			// The browser still holds a cookie for a session that is gone: tell it to drop it.
+			response.header(HttpHeaders.SET_COOKIE, cookies.clear());
+		}
+		return noStore(response.body(SessionResponse.inactive()));
 	}
 
 	@PostMapping
 	@Operation(summary = "Start a session, or return the existing one. Sets the session cookie when a new one is created.")
 	ResponseEntity<SessionResponse> start(HttpServletRequest request) {
-		var existing = sessions.resolve(cookies.read(request));
-		if (existing.isPresent()) {
-			return noStore(ResponseEntity.ok().body(SessionResponse.of(existing.get())));
+		String token = cookies.read(request);
+		Optional<GuestSessionService.Resolution> found = sessions.resolve(token);
+		if (found.isPresent()) {
+			return existing(found.get(), token);
 		}
+
+		FixedWindowRateLimiter.Decision decision = creationLimiter.tryAcquire(request.getRemoteAddr());
+		if (!decision.allowed()) {
+			HttpHeaders headers = new HttpHeaders();
+			headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(decision.retryAfterSeconds()));
+			throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED",
+					"Too many sessions were started from this address. Please wait and try again.", headers);
+		}
+
 		GuestSessionService.Created created = sessions.create();
 		return noStore(ResponseEntity.status(HttpStatus.CREATED)
 			.header(HttpHeaders.SET_COOKIE, cookies.create(created.token()))
@@ -74,6 +99,15 @@ class SessionController {
 	ResponseEntity<Void> end(GuestSession session) {
 		sessions.end(session.id());
 		return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookies.clear()).build();
+	}
+
+	/** A live session. If this visit renewed it, the cookie is sent again so the browser keeps it as long as the server does. */
+	private ResponseEntity<SessionResponse> existing(GuestSessionService.Resolution resolution, String token) {
+		ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+		if (resolution.renewed()) {
+			response.header(HttpHeaders.SET_COOKIE, cookies.create(token));
+		}
+		return noStore(response.body(SessionResponse.of(resolution.session())));
 	}
 
 	/** The body holds the CSRF token, so it must never be cached by the browser or a proxy. */

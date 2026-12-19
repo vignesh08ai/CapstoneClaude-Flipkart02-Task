@@ -22,23 +22,40 @@ public record ProductSearchRequest(
 		@DecimalMin("0") @DecimalMax("5") Double minRating,
 		Boolean inStock,
 		@Pattern(regexp = "relevance|price_asc|price_desc|rating|newest") String sort,
-		@Pattern(regexp = "en|hi") String lang,
+		@Pattern(regexp = Languages.PATTERN) String lang,
 		@Min(0) Integer page,
 		@Min(1) @Max(50) Integer size) {
 
 	public static final int DEFAULT_PAGE_SIZE = 20;
 
+	/** Fills in defaults so the rest of the code never has to handle missing values. */
 	public ProductSearchRequest {
-		q = q == null ? null : q.trim();
-		if (q != null && q.isEmpty()) {
-			q = null;
-		}
+		q = blankToNull(q);
 		category = category == null ? List.of() : category;
 		brand = brand == null ? List.of() : brand;
-		lang = lang == null ? "en" : lang;
+		lang = lang == null ? Languages.DEFAULT : lang;
 		page = page == null ? 0 : page;
 		size = size == null ? DEFAULT_PAGE_SIZE : size;
-		// Relevance only makes sense with a keyword.
-		sort = (sort == null || (sort.equals("relevance") && q == null)) ? (q == null ? "newest" : "relevance") : sort;
+		sort = effectiveSort(sort, q);
+	}
+
+	private static String blankToNull(String text) {
+		if (text == null) {
+			return null;
+		}
+		String trimmed = text.trim();
+		return trimmed.isEmpty() ? null : trimmed;
+	}
+
+	/**
+	 * Relevance ranking needs a keyword. With a keyword the default is relevance; without one it is
+	 * newest first, and an explicit "relevance" is treated the same way.
+	 */
+	private static String effectiveSort(String requested, String keyword) {
+		boolean hasKeyword = keyword != null;
+		if (requested == null || requested.equals("relevance")) {
+			return hasKeyword ? "relevance" : "newest";
+		}
+		return requested;
 	}
 }

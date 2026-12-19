@@ -1,11 +1,13 @@
 package com.storefront.common.api;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import jakarta.validation.ConstraintViolationException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
@@ -28,6 +31,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler(ApiException.class)
 	ResponseEntity<ApiError> handleApi(ApiException ex) {
 		return ResponseEntity.status(ex.getStatus())
+			.headers(ex.getHeaders())
 			.body(ApiError.of(ex.getCode(), ex.getMessage(), CorrelationIdFilter.current()));
 	}
 
@@ -39,6 +43,18 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 			.toList();
 		return ResponseEntity.badRequest()
 			.body(ApiError.of("VALIDATION_FAILED", "Request validation failed", CorrelationIdFilter.current(), fields));
+	}
+
+	/**
+	 * A database rule was broken (duplicate key, foreign key, check constraint), typically because
+	 * of a concurrent change. The client gets a plain conflict; the details stay in the log.
+	 */
+	@ExceptionHandler(DataIntegrityViolationException.class)
+	ResponseEntity<ApiError> handleIntegrity(DataIntegrityViolationException ex) {
+		log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+			.body(ApiError.of("CONFLICT", "The request conflicts with the current state of the data. Please try again.",
+					CorrelationIdFilter.current()));
 	}
 
 	@ExceptionHandler(Exception.class)
@@ -57,9 +73,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 			.stream()
 			.map(e -> new ApiError.FieldViolation(e.getField(), e.getDefaultMessage()))
 			.toList();
-		ApiError body = ApiError.of("VALIDATION_FAILED", "Request validation failed", CorrelationIdFilter.current(),
-				fields);
-		return ResponseEntity.status(status).headers(headers).body(body);
+		return validationFailed(fields, headers, status);
+	}
+
+	/** Constraint annotations directly on controller parameters, for example {@code @Pattern String lang}. */
+	@Override
+	protected ResponseEntity<Object> handleHandlerMethodValidationException(HandlerMethodValidationException ex,
+			HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+		List<ApiError.FieldViolation> fields = new ArrayList<>();
+		ex.getParameterValidationResults().forEach(result -> {
+			String name = result.getMethodParameter().getParameterName();
+			result.getResolvableErrors()
+				.forEach(error -> fields.add(new ApiError.FieldViolation(name == null ? "parameter" : name,
+						error.getDefaultMessage())));
+		});
+		return validationFailed(fields, headers, status);
 	}
 
 	/** Covers every other framework exception (404, 405, 415, malformed JSON, ...). */
@@ -67,9 +95,18 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body, HttpHeaders headers,
 			HttpStatusCode statusCode, WebRequest request) {
 		HttpStatus status = HttpStatus.resolve(statusCode.value());
-		String reason = status != null ? status.getReasonPhrase() : "Error";
-		String code = reason.toUpperCase().replace(' ', '_');
-		ApiError error = ApiError.of(code, reason, CorrelationIdFilter.current());
-		return ResponseEntity.status(statusCode).headers(headers).body(error);
+		// The enum name (NOT_FOUND, BAD_REQUEST, ...) is a stable code that does not depend on the server's language settings.
+		String code = status != null ? status.name() : "HTTP_" + statusCode.value();
+		String message = status != null ? status.getReasonPhrase() : "Error";
+		return ResponseEntity.status(statusCode)
+			.headers(headers)
+			.body(ApiError.of(code, message, CorrelationIdFilter.current()));
+	}
+
+	private static ResponseEntity<Object> validationFailed(List<ApiError.FieldViolation> fields, HttpHeaders headers,
+			HttpStatusCode status) {
+		ApiError body = ApiError.of("VALIDATION_FAILED", "Request validation failed", CorrelationIdFilter.current(),
+				fields);
+		return ResponseEntity.status(status).headers(headers).body(body);
 	}
 }

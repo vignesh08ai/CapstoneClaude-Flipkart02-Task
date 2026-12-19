@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import jakarta.servlet.http.Cookie;
 
@@ -31,6 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.storefront.testsupport.IntegrationTest;
 
@@ -60,8 +62,19 @@ class GuestSessionIT {
 		}
 	}
 
+	/** Every started session comes from its own client address, so the creation rate limit (tested in SessionRateLimitIT) never interferes. */
+	private static final AtomicInteger NEXT_CLIENT = new AtomicInteger();
+
+	private static RequestPostProcessor newClient() {
+		int n = NEXT_CLIENT.incrementAndGet();
+		return request -> {
+			request.setRemoteAddr("10.77." + (n / 250) + "." + (n % 250 + 1));
+			return request;
+		};
+	}
+
 	private Started start() throws Exception {
-		MvcResult result = mvc.perform(post(SESSION_URL)).andExpect(status().isCreated()).andReturn();
+		MvcResult result = mvc.perform(post(SESSION_URL).with(newClient())).andExpect(status().isCreated()).andReturn();
 		String setCookie = result.getResponse().getHeader("Set-Cookie");
 		String token = setCookie.substring(setCookie.indexOf('=') + 1, setCookie.indexOf(';'));
 		String csrf = JsonPath.read(result.getResponse().getContentAsString(), "$.csrfToken");
@@ -90,7 +103,7 @@ class GuestSessionIT {
 
 	@Test
 	void startingASessionSetsASecureCookieAndReturnsTheCsrfToken() throws Exception {
-		MvcResult result = mvc.perform(post(SESSION_URL))
+		MvcResult result = mvc.perform(post(SESSION_URL).with(newClient()))
 			.andExpect(status().isCreated())
 			.andExpect(jsonPath("$.active").value(true))
 			.andExpect(jsonPath("$.csrfToken").isNotEmpty())
@@ -160,7 +173,7 @@ class GuestSessionIT {
 
 	@Test
 	void sessionResponsesAreNeverCached() throws Exception {
-		mvc.perform(post(SESSION_URL)).andExpect(header().string("Cache-Control", containsString("no-store")));
+		mvc.perform(post(SESSION_URL).with(newClient())).andExpect(header().string("Cache-Control", containsString("no-store")));
 		mvc.perform(get(SESSION_URL)).andExpect(header().string("Cache-Control", containsString("no-store")));
 	}
 
@@ -273,7 +286,7 @@ class GuestSessionIT {
 		Started old = start();
 		jdbc.sql("UPDATE guest_session SET expires_at = now() - interval '1 day'").update();
 
-		MvcResult result = mvc.perform(post(SESSION_URL).cookie(old.cookie())).andExpect(status().isCreated()).andReturn();
+		MvcResult result = mvc.perform(post(SESSION_URL).cookie(old.cookie()).with(newClient())).andExpect(status().isCreated()).andReturn();
 		assertThat(result.getResponse().getHeader("Set-Cookie")).doesNotContain(old.token());
 	}
 
@@ -309,6 +322,73 @@ class GuestSessionIT {
 		assertThat(sessionCount()).isEqualTo(1);
 		mvc.perform(get("/test-support/session").cookie(live.cookie())).andExpect(status().isOk());
 		assertThat(service.deleteExpired()).isZero();
+	}
+
+	// ---- F1: the browser's cookie must live as long as the server's session ----
+
+	@Test
+	void aRenewingVisitSendsTheCookieAgainForAFullThirtyDays() throws Exception {
+		Started started = start();
+		jdbc.sql("UPDATE guest_session SET last_seen_at = now() - interval '2 hours', expires_at = now() + interval '1 day'")
+			.update();
+
+		MvcResult visit = mvc.perform(get("/test-support/session").cookie(started.cookie()))
+			.andExpect(status().isOk())
+			.andReturn();
+
+		String cookie = visit.getResponse().getHeader("Set-Cookie");
+		assertThat(cookie).as("a renewed session must refresh the browser's cookie").isNotNull();
+		assertThat(cookie).startsWith(COOKIE + "=" + started.token() + ";");
+		assertThat(cookie).contains("Max-Age=" + Duration.ofDays(30).toSeconds());
+		assertThat(cookie).contains("HttpOnly").contains("Secure").contains("SameSite=Lax").contains("Path=/");
+	}
+
+	@Test
+	void aVisitThatDoesNotRenewDoesNotResendTheCookie() throws Exception {
+		Started started = start();
+
+		mvc.perform(get("/test-support/session").cookie(started.cookie()))
+			.andExpect(status().isOk())
+			.andExpect(header().doesNotExist("Set-Cookie"));
+	}
+
+	@Test
+	void readingTheSessionStatusAlsoRefreshesTheCookieWhenRenewing() throws Exception {
+		Started started = start();
+		jdbc.sql("UPDATE guest_session SET last_seen_at = now() - interval '2 hours'").update();
+
+		MvcResult result = mvc.perform(get(SESSION_URL).cookie(started.cookie())).andExpect(status().isOk()).andReturn();
+		assertThat(result.getResponse().getHeader("Set-Cookie")).contains("Max-Age=" + Duration.ofDays(30).toSeconds());
+
+		jdbc.sql("UPDATE guest_session SET last_seen_at = now() - interval '2 hours'").update();
+		MvcResult post = mvc.perform(post(SESSION_URL).cookie(started.cookie())).andExpect(status().isOk()).andReturn();
+		assertThat(post.getResponse().getHeader("Set-Cookie")).contains("Max-Age=" + Duration.ofDays(30).toSeconds());
+	}
+
+	@Test
+	void aStaleCookieIsClearedWhenCheckingTheSession() throws Exception {
+		Started started = start();
+		jdbc.sql("UPDATE guest_session SET expires_at = now() - interval '1 minute'").update();
+
+		MvcResult result = mvc.perform(get(SESSION_URL).cookie(started.cookie()))
+			.andExpect(jsonPath("$.active").value(false))
+			.andReturn();
+		assertThat(result.getResponse().getHeader("Set-Cookie")).startsWith(COOKIE + "=;").contains("Max-Age=0");
+	}
+
+	@Test
+	void aJunkCookieIsClearedToo() throws Exception {
+		MvcResult result = mvc.perform(get(SESSION_URL).cookie(new Cookie(COOKIE, "junk")))
+			.andExpect(jsonPath("$.active").value(false))
+			.andReturn();
+		assertThat(result.getResponse().getHeader("Set-Cookie")).contains("Max-Age=0");
+	}
+
+	@Test
+	void unauthorizedResponsesSayHowToAuthenticate() throws Exception {
+		mvc.perform(get("/test-support/session"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(header().string("WWW-Authenticate", containsString("Session")));
 	}
 
 	// ---- ending a session ----

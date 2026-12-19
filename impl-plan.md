@@ -19,7 +19,13 @@ Derived from `architecture.md` (with decisions D-1 to D-8 from `design-review.md
 | T10 | Done | `GET /api/v1/products`. Search uses trigram matching, see D-15 |
 | T11 | Done | `GET /api/v1/products/{id}` |
 
-All other tasks are not started. 116 backend and 52 frontend automated tests pass.
+All other tasks are not started. 182 backend and 102 frontend automated tests pass, plus 31 end-to-end smoke checks.
+
+**Code review before the first pull request (see `code-review.md`):** 13 findings fixed, with coverage gates, a dependency
+check and a smoke test added to CI. Parts of later tasks are already done as a result: from **T37** (rate limit on session
+creation, API documentation off by default; still to do: limits on search and order lookup, security headers, PII
+handling, retention job, audit log, ZAP scan) and from **T05** (health probes). T38 (colour contrast in a real browser)
+and T35 (hosting) remain.
 
 ## 1. How to Read This Plan
 

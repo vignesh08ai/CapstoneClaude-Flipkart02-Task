@@ -1,6 +1,7 @@
 package com.storefront.catalogue;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,9 +44,8 @@ class ProductController {
 	@GetMapping("/{id}")
 	@Operation(summary = "Product details with variants, images, specifications and seller")
 	ProductDetailResponse get(@PathVariable long id,
-			@RequestParam(defaultValue = "en") String lang) {
-		String locale = "hi".equals(lang) ? "hi" : "en";
-		return detail.find(id, locale)
+			@RequestParam(defaultValue = Languages.DEFAULT) @Pattern(regexp = Languages.PATTERN) String lang) {
+		return detail.find(id, lang)
 			.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PRODUCT_NOT_FOUND", "Product not found"));
 	}
 }

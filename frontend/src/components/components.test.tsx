@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { axe } from "vitest-axe";
-import { describe, expect, it, vi } from "vitest";
+import { axe } from "@/test/axe";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppLocale } from "@/i18n/routing";
 import { renderWithIntl } from "@/test/render";
 import Footer from "./Footer";
@@ -11,13 +11,20 @@ import SearchForm from "./SearchForm";
 import SiteShell from "./SiteShell";
 
 // Next's router is not running in unit tests; give the language-aware Link a fixed location.
+// Tests change `location.search` to simulate a page such as /en/search?q=kurta.
+const location = vi.hoisted(() => ({ search: "" }));
+
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   usePathname: () => "/en/search",
   useParams: () => ({ locale: "en" }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(location.search),
 }));
+
+beforeEach(() => {
+  location.search = "";
+});
 
 const LOCALES: AppLocale[] = ["en", "hi"];
 
@@ -35,6 +42,24 @@ describe("LanguageSwitcher", () => {
     renderWithIntl(<LanguageSwitcher />, "en");
     expect(screen.getByRole("link", { name: "English" })).toHaveAttribute("href", "/en/search");
     expect(screen.getByRole("link", { name: "हिन्दी" })).toHaveAttribute("href", "/hi/search");
+  });
+
+  it("keeps the search when switching language (F7)", () => {
+    location.search = "q=%E0%A4%95%E0%A5%81%E0%A4%B0%E0%A5%8D%E0%A4%A4%E0%A4%BE&category=fashion&category=books";
+    renderWithIntl(<LanguageSwitcher />, "en");
+
+    for (const [name, prefix] of [["English", "/en/search"], ["हिन्दी", "/hi/search"]]) {
+      const href = screen.getByRole("link", { name }).getAttribute("href")!;
+      const url = new URL(href, "http://x");
+      expect(url.pathname).toBe(prefix);
+      expect(url.searchParams.get("q")).toBe("कुर्ता");
+      expect(url.searchParams.getAll("category")).toEqual(["fashion", "books"]);
+    }
+  });
+
+  it("adds no question mark when there is no search", () => {
+    renderWithIntl(<LanguageSwitcher />, "en");
+    expect(screen.getByRole("link", { name: "हिन्दी" }).getAttribute("href")).toBe("/hi/search");
   });
 
   it("is a labelled navigation region, in the visitor's language", () => {
@@ -77,6 +102,22 @@ describe("Footer", () => {
   it("shows the year given", () => {
     renderWithIntl(<Footer year={2030} />, "en");
     expect(screen.getByText("© 2030 Storefront. All rights reserved.")).toBeInTheDocument();
+  });
+
+  it("shows the current year by default, including after New Year (F9)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-01-02T10:00:00Z"));
+      renderWithIntl(<Footer />, "en");
+      expect(screen.getByText("© 2027 Storefront. All rights reserved.")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is written in Hindi for Hindi pages", () => {
+    renderWithIntl(<Footer year={2030} />, "hi");
+    expect(screen.getByText("© 2030 Storefront. सर्वाधिकार सुरक्षित।")).toBeInTheDocument();
   });
 });
 

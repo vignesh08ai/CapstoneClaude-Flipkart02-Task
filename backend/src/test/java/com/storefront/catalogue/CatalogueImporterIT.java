@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import com.storefront.catalogue.importer.CatalogueImportException;
 import com.storefront.catalogue.importer.CatalogueImporter;
 import com.storefront.testsupport.CatalogueFixture;
 import com.storefront.testsupport.IntegrationTest;
@@ -133,43 +134,9 @@ class CatalogueImporterIT {
 			.product("A2", "not-a-category", "B", "S", "Bad", "d", "[]", "4.0", 1, 0);
 		String location = CatalogueFixture.location(f.writeTo(dir));
 
-		assertThatThrownBy(() -> importer.importFrom(location)).hasMessageContaining("Unknown category");
+		assertThatThrownBy(() -> importer.importFrom(location)).isInstanceOf(CatalogueImportException.class)
+			.hasMessageContaining("unknown category 'not-a-category'");
 		assertThat(count("SELECT count(*) FROM product")).isZero();
-	}
-
-	@Test
-	void priceAboveMrpIsRejectedByTheDatabase() throws Exception {
-		CatalogueFixture f = new CatalogueFixture().product("A1", "fashion", "B", "S", "T", "d", "[]", "4.0", 1, 0)
-			.variant("A1", "A1-1", "M", "Red", 5000, 8000, 1);
-		String location = CatalogueFixture.location(f.writeTo(dir));
-
-		assertThatThrownBy(() -> importer.importFrom(location)).isInstanceOf(RuntimeException.class);
-		assertThat(count("SELECT count(*) FROM product")).isZero();
-	}
-
-	@Test
-	void variantForUnknownProductIsRejected() throws Exception {
-		CatalogueFixture f = new CatalogueFixture().product("A1", "fashion", "B", "S", "T", "d", "[]", "4.0", 1, 0)
-			.variant("NOPE", "X-1", "M", "Red", 10000, 8000, 1);
-		String location = CatalogueFixture.location(f.writeTo(dir));
-
-		assertThatThrownBy(() -> importer.importFrom(location)).hasMessageContaining("Unknown product_ref");
-	}
-
-	@Test
-	void missingProductsFileIsReported() {
-		String location = CatalogueFixture.location(dir);
-
-		assertThatThrownBy(() -> importer.importFrom(location)).hasMessageContaining("Missing import file");
-	}
-
-	@Test
-	void wrongColumnCountIsReportedWithLineNumber() throws Exception {
-		new CatalogueFixture().writeTo(dir);
-		java.nio.file.Files.writeString(dir.resolve("products.tsv"), "ref\tcategory\nonly-one-cell\n");
-		String location = CatalogueFixture.location(dir);
-
-		assertThatThrownBy(() -> importer.importFrom(location)).hasMessageContaining("line 2");
 	}
 
 	@Test

@@ -1,0 +1,25 @@
+# Opens pull requests when a dependency has a newer version or a known vulnerability.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /backend
+    schedule:
+      interval: weekly
+    groups:
+      spring-boot:
+        patterns: ["org.springframework.boot*"]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      next-and-react:
+        patterns: ["next", "next-intl", "react", "react-dom", "eslint-config-next"]
+      test-tooling:
+        patterns: ["vitest", "@vitest/*", "@testing-library/*", "jsdom", "vitest-axe", "axe-core"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

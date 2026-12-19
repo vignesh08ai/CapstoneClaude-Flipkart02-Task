@@ -12,6 +12,10 @@ type Props = {
   params: Promise<{ locale: string }>;
 };
 
+// Pages are built ahead of time. Rebuilding once a day keeps the footer year correct after New Year
+// without needing a new deployment.
+export const revalidate = 86400;
+
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
 }

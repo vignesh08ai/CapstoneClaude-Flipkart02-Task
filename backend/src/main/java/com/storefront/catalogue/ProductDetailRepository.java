@@ -6,6 +6,7 @@ import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import com.storefront.common.money.Discounts;
 import com.storefront.catalogue.ProductDetailResponse.Category;
 import com.storefront.catalogue.ProductDetailResponse.Image;
 import com.storefront.catalogue.ProductDetailResponse.Seller;
@@ -83,7 +84,7 @@ class ProductDetailRepository {
 				long price = rs.getLong("price_paise");
 				long mrp = rs.getLong("mrp_paise");
 				return new Variant(rs.getLong("id"), rs.getString("sku"), rs.getString("size"),
-						rs.getString("colour"), price, mrp, ProductSearchRepository.discountPercent(mrp, price),
+						rs.getString("colour"), price, mrp, Discounts.percentOff(mrp, price),
 						available > 0, available > 0 && available <= LOW_STOCK_THRESHOLD);
 			})
 			.list();

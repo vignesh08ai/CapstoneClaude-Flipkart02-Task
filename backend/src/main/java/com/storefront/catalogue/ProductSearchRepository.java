@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import com.storefront.common.money.Discounts;
 import com.storefront.catalogue.ProductSearchResponse.BrandFacet;
 import com.storefront.catalogue.ProductSearchResponse.CategoryFacet;
 import com.storefront.catalogue.ProductSearchResponse.Facets;
@@ -84,7 +85,7 @@ class ProductSearchRepository {
 				long mrp = rs.getLong("mrp_paise");
 				return new ProductSummary(rs.getLong("id"), rs.getString("title"), rs.getString("brand"),
 						rs.getString("category_slug"), rs.getString("image_url"), price,
-						rs.getLong("max_price_paise"), mrp, discountPercent(mrp, price),
+						rs.getLong("max_price_paise"), mrp, Discounts.percentOff(mrp, price),
 						rs.getDouble("avg_rating"), rs.getInt("rating_count"), rs.getBoolean("in_stock"),
 						rs.getBoolean("returnable"));
 			})
@@ -196,12 +197,5 @@ class ProductSearchRepository {
 	/** Escapes LIKE wildcards so "100%" searches for the text, not a pattern. */
 	private static String escape(String s) {
 		return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-	}
-
-	static int discountPercent(long mrp, long price) {
-		if (mrp <= 0 || price >= mrp) {
-			return 0;
-		}
-		return (int) Math.round((mrp - price) * 100.0 / mrp);
 	}
 }

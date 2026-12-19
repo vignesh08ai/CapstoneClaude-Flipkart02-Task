@@ -12,7 +12,8 @@ import org.springframework.context.annotation.Import;
 /** Full application context, MockMvc, and a real embedded PostgreSQL with Flyway applied. */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
-@SpringBootTest
+// API documentation is off by default (finding F5); tests that read it switch it on here.
+@SpringBootTest(properties = "springdoc.api-docs.enabled=true")
 @AutoConfigureMockMvc
 @Import(EmbeddedPostgresConfig.class)
 public @interface IntegrationTest {

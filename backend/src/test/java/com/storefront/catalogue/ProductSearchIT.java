@@ -8,38 +8,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.nio.file.Path;
-
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-import com.storefront.catalogue.importer.CatalogueImporter;
-import com.storefront.testsupport.CatalogueFixture;
-import com.storefront.testsupport.IntegrationTest;
+import com.storefront.testsupport.StandardCatalogueTest;
 
 /** FR-1.1 to FR-1.3: keyword search, filters, sorting, facets and paging on a known data set. */
-@IntegrationTest
-class ProductSearchIT {
-
-	@Autowired
-	MockMvc mvc;
-	@Autowired
-	JdbcClient jdbc;
-	@Autowired
-	CatalogueImporter importer;
-	@TempDir
-	Path dir;
-
-	@BeforeEach
-	void loadFixture() throws Exception {
-		CatalogueFixture.resetCatalogue(jdbc);
-		importer.importFrom(CatalogueFixture.location(CatalogueFixture.standard().writeTo(dir)));
-	}
+class ProductSearchIT extends StandardCatalogueTest {
 
 	private ResultActions search(String query) throws Exception {
 		return mvc.perform(get("/api/v1/products" + (query.isEmpty() ? "" : "?" + query)));

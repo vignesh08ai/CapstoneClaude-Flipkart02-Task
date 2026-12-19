@@ -14,6 +14,16 @@ public class GuestSessionService {
 	public record Created(GuestSession session, String token) {
 	}
 
+	/**
+	 * A live session found for a cookie.
+	 *
+	 * @param renewed true when this visit extended the session's lifetime. The caller must then send
+	 *        the cookie again, otherwise the browser would discard it at the original expiry while the
+	 *        server still considers the session valid.
+	 */
+	public record Resolution(GuestSession session, boolean renewed) {
+	}
+
 	private final GuestSessionRepository repository;
 	private final SessionProperties properties;
 	private final Clock clock;
@@ -36,24 +46,26 @@ public class GuestSessionService {
 
 	/**
 	 * Finds the live session for a cookie value. Returns empty for anything that is not a live
-	 * session: malformed, unknown or expired. A valid visit renews the session, but writes to the
+	 * session: malformed, unknown or expired. A visit renews the session, but writes to the
 	 * database at most once per {@code touchInterval}.
 	 */
-	public Optional<GuestSession> resolve(String token) {
+	public Optional<Resolution> resolve(String token) {
 		if (!SessionTokens.isWellFormed(token)) {
 			return Optional.empty();
 		}
 		Instant now = clock.instant();
-		return repository.findByTokenHash(SessionTokens.hash(token))
-			.filter(row -> row.expiresAt().isAfter(now))
-			.map(row -> {
-				Instant expires = row.expiresAt();
-				if (row.lastSeenAt().plus(properties.touchInterval()).isBefore(now)) {
-					expires = now.plus(properties.ttl());
-					repository.touch(row.id(), now, expires);
-				}
-				return new GuestSession(row.id(), row.csrfToken(), expires);
-			});
+		Optional<GuestSessionRepository.Row> found = repository.findByTokenHash(SessionTokens.hash(token));
+		if (found.isEmpty() || !found.get().expiresAt().isAfter(now)) {
+			return Optional.empty();
+		}
+
+		GuestSessionRepository.Row row = found.get();
+		if (!isDueForRenewal(row, now)) {
+			return Optional.of(new Resolution(new GuestSession(row.id(), row.csrfToken(), row.expiresAt()), false));
+		}
+		Instant renewedExpiry = now.plus(properties.ttl());
+		repository.touch(row.id(), now, renewedExpiry);
+		return Optional.of(new Resolution(new GuestSession(row.id(), row.csrfToken(), renewedExpiry), true));
 	}
 
 	public void end(UUID sessionId) {
@@ -63,5 +75,9 @@ public class GuestSessionService {
 	/** Removes sessions that can no longer be used. Returns how many were removed. */
 	public int deleteExpired() {
 		return repository.deleteExpired(clock.instant());
+	}
+
+	private boolean isDueForRenewal(GuestSessionRepository.Row row, Instant now) {
+		return row.lastSeenAt().plus(properties.touchInterval()).isBefore(now);
 	}
 }

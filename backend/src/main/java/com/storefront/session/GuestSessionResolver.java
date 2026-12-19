@@ -3,8 +3,10 @@ package com.storefront.session;
 import java.util.Set;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.core.MethodParameter;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
@@ -22,6 +24,7 @@ import com.storefront.common.api.ApiException;
  * token, otherwise 403 {@code CSRF_INVALID}. A malicious site can make the browser send the
  * cookie but cannot read the token, so it cannot forge this header.</li>
  * </ol>
+ * When a visit renews the session, the cookie is sent again so the browser's copy lasts as long as the server's.
  */
 public class GuestSessionResolver implements HandlerMethodArgumentResolver {
 
@@ -46,15 +49,28 @@ public class GuestSessionResolver implements HandlerMethodArgumentResolver {
 	public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
 			NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
 		HttpServletRequest request = webRequest.getNativeRequest(HttpServletRequest.class);
-		GuestSession session = sessions.resolve(cookies.read(request))
-			.orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "SESSION_REQUIRED",
-					"A session is required. Create one with POST /api/v1/session."));
+		String token = cookies.read(request);
+		GuestSessionService.Resolution resolution = sessions.resolve(token).orElseThrow(this::sessionRequired);
+		GuestSession session = resolution.session();
 
 		if (!SAFE_METHODS.contains(request.getMethod())
 				&& !SessionTokens.constantTimeEquals(session.csrfToken(), request.getHeader(CSRF_HEADER))) {
 			throw new ApiException(HttpStatus.FORBIDDEN, "CSRF_INVALID",
 					"The X-CSRF-Token header is missing or does not match the session.");
 		}
+
+		if (resolution.renewed()) {
+			webRequest.getNativeResponse(HttpServletResponse.class)
+				.addHeader(HttpHeaders.SET_COOKIE, cookies.create(token));
+		}
 		return session;
+	}
+
+	private ApiException sessionRequired() {
+		HttpHeaders headers = new HttpHeaders();
+		// A 401 must say how to authenticate (RFC 9110). Here the credential is the session cookie.
+		headers.set(HttpHeaders.WWW_AUTHENTICATE, "Session realm=\"storefront\"");
+		return new ApiException(HttpStatus.UNAUTHORIZED, "SESSION_REQUIRED",
+				"A session is required. Create one with POST /api/v1/session.", headers);
 	}
 }

@@ -50,8 +50,17 @@ Severity: **High** = would cause wrong behaviour or a rework of the design. **Me
 | D-13 | Generated seed catalogue (about 500 products), CSV import for real data later | No real data supplied | Owner (delegated) |
 | D-14 | Hindi: human-translated UI, machine-translated seed text sampled by a Hindi speaker | Balances cost and quality | Owner (delegated) |
 | D-17 | **Guest sessions only: no registration or login.** The session, cart and "my orders" list are stored in PostgreSQL; Redis is dropped from the first release and may return later only as a cache. Supersedes D-2. Removes tasks T08, T16 and T18 | Owner asked for guest sessions only. PostgreSQL storage can be tested today (no Docker), removes Redis as an availability dependency and as a second stateful service | Owner |
+| D-18 | Session creation is rate limited per client address: a fixed window held in memory on each server (default 20 a minute), the address taken from `X-Forwarded-For` only for trusted private-range proxies. Redis stays out of the first release | Simple, needs no new service, and enough to stop one client filling the table. Known limit: with N servers the effective limit is N times higher | Implementer (code review F4); accepted by owner |
+| D-19 | The `/api` proxy lives in `src/proxy.ts` and reads `BACKEND_URL` on every request, instead of a build-time rewrite | One build runs in every environment; proven by the smoke test | Implementer (code review F10); accepted by owner |
+| D-20 | Quality gates in the build: backend coverage 95% lines / 84% branches, frontend 97% lines / 92% branches; `npm audit` and an end-to-end smoke test in CI; Dependabot. Limits may be raised, never lowered to make a build pass | Stops the gaps found in the code review from returning | Implementer (code review); accepted by owner |
 | D-16 | Frontend uses `next-intl` instead of `react-i18next`, URLs always start with the language (`/en`, `/hi`), and the browser reaches the backend through a Next.js rewrite of `/api/*` (same origin, no CORS). Changed during implementation (T06) | `next-intl` supports server components and language-prefixed routes directly. Same origin keeps the session cookie and CSRF protection (T07) simple | Implementer, accepted by owner |
 | D-15 | Keyword search uses `pg_trgm` substring matching, not `tsvector` full-text search. Changed during implementation (T10) | Full-text search with the `simple` config only matches whole words, so "shoe" would not find "Shoes". Substring matching supports partial words and Hindi. Measured p95 114 ms on the 504-product seed | Implementer, accepted by owner |
+
+## 3a. Code review of the implementation
+
+A second review, of the code itself rather than the design, was done before the first pull request. Its 13 findings
+(2 high, 6 medium, 5 low), 2 further problems found while fixing them, the evidence, and the known limits are in
+`code-review.md`. All are fixed. Decisions D-18 to D-20 come from it.
 
 ## 4. Open Items
 

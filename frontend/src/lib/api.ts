@@ -35,8 +35,8 @@ export class NetworkError extends Error {
 export type QueryValue = string | number | boolean | undefined | null | readonly (string | number)[];
 
 /**
- * In the browser requests go to the same origin and Next proxies `/api/*` to the backend
- * (see next.config.ts). On the server there is no origin, so call the backend directly.
+ * In the browser requests go to the same origin and the Next.js proxy forwards `/api/*` to the
+ * backend (see src/proxy.ts). On the server there is no origin, so call the backend directly.
  */
 export function apiBaseUrl(): string {
   if (typeof window === "undefined") {
@@ -90,27 +90,32 @@ export interface WriteOptions extends RequestOptions {
   idempotencyKey?: string;
 }
 
-/** POST, PUT, PATCH or DELETE with an optional JSON body. A 204 response gives `undefined`. */
-export async function apiSend<T = void>(
-  method: WriteMethod,
-  path: string,
-  body?: unknown,
-  options: WriteOptions = {},
-): Promise<T> {
+interface Call extends WriteOptions {
+  method: "GET" | WriteMethod;
+  path: string;
+  params?: Record<string, QueryValue>;
+  body?: unknown;
+}
+
+/**
+ * The one place a request is made: builds the headers, turns a network failure into
+ * {@link NetworkError}, an error status into {@link ApiError}, and a 204 into `undefined`.
+ */
+async function request<T>(call: Call): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (options.csrfToken) headers["X-CSRF-Token"] = options.csrfToken;
-  if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
+  if (call.body !== undefined) headers["Content-Type"] = "application/json";
+  if (call.csrfToken) headers["X-CSRF-Token"] = call.csrfToken;
+  if (call.idempotencyKey) headers["Idempotency-Key"] = call.idempotencyKey;
 
   let response: Response;
   try {
-    response = await fetch(buildUrl(path, undefined, options.base), {
-      method,
+    response = await fetch(buildUrl(call.path, call.params, call.base), {
+      method: call.method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: call.body === undefined ? undefined : JSON.stringify(call.body),
       // The session cookie is HttpOnly and same-origin; the browser attaches it, scripts never see it.
       credentials: "same-origin",
-      signal: options.signal,
+      signal: call.signal,
     });
   } catch (e) {
     throw new NetworkError(e);
@@ -124,22 +129,20 @@ export async function apiSend<T = void>(
   return (await response.json()) as T;
 }
 
-export async function apiGet<T>(
+export function apiGet<T>(
   path: string,
   params?: Record<string, QueryValue>,
   options: RequestOptions = {},
 ): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(buildUrl(path, params, options.base), {
-      headers: { Accept: "application/json" },
-      signal: options.signal,
-    });
-  } catch (e) {
-    throw new NetworkError(e);
-  }
-  if (!response.ok) {
-    throw await parseError(response);
-  }
-  return (await response.json()) as T;
+  return request<T>({ method: "GET", path, params, ...options });
+}
+
+/** POST, PUT, PATCH or DELETE with an optional JSON body. A 204 response gives `undefined`. */
+export function apiSend<T = void>(
+  method: WriteMethod,
+  path: string,
+  body?: unknown,
+  options: WriteOptions = {},
+): Promise<T> {
+  return request<T>({ method, path, body, ...options });
 }

@@ -7,6 +7,12 @@ import * as axeMatchers from "vitest-axe/matchers";
 // package's own "extend-expect" entry point does not work with Vitest 5; types are in vitest-axe.d.ts.
 expect.extend(axeMatchers);
 
+// jsdom has no canvas. Without this it prints "Not implemented: HTMLCanvasElement.getContext" whenever the
+// accessibility scanner tries a canvas-based check. Returning null makes the scanner skip those checks quietly.
+if (typeof HTMLCanvasElement !== "undefined") {
+  HTMLCanvasElement.prototype.getContext = () => null;
+}
+
 afterEach(() => {
   cleanup();
 });

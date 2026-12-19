@@ -18,9 +18,17 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      # Integration tests start an embedded PostgreSQL, so no service container is needed.
-      - name: Build and test
+      # Runs every test (integration tests start an embedded PostgreSQL, so no service container is needed)
+      # and then the coverage gate: the build fails if line or branch coverage drops below the limits in pom.xml.
+      - name: Build, test and check coverage
         run: ./mvnw -B verify
+      - name: Keep the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/target/site/jacoco
+          if-no-files-found: ignore
 
   frontend:
     runs-on: ubuntu-latest
@@ -35,9 +43,14 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      # Known-vulnerability check of every package, including development tooling.
+      - name: Check dependencies for known vulnerabilities
+        run: npm audit --audit-level=high
       # Accessibility rules (jsx-a11y) run as part of lint and fail the build.
       - run: npm run lint
       - run: npm run typecheck
-      # Includes automated accessibility checks (axe) in English and Hindi.
-      - run: npm test
+      # Unit tests, including automated accessibility checks (axe) in English and Hindi, then the coverage gate.
+      - run: npm run test:coverage
       - run: npm run build
+      # Starts the real build and checks redirects, <html lang>, 404 pages, escaping and the /api proxy.
+      - run: npm run smoke

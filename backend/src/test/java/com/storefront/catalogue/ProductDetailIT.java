@@ -6,38 +6,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.nio.file.Path;
-
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-import com.storefront.catalogue.importer.CatalogueImporter;
-import com.storefront.testsupport.CatalogueFixture;
-import com.storefront.testsupport.IntegrationTest;
+import com.storefront.testsupport.StandardCatalogueTest;
 
 /** FR-1.4 to FR-1.6: product page data. */
-@IntegrationTest
-class ProductDetailIT {
-
-	@Autowired
-	MockMvc mvc;
-	@Autowired
-	JdbcClient jdbc;
-	@Autowired
-	CatalogueImporter importer;
-	@TempDir
-	Path dir;
-
-	@BeforeEach
-	void loadFixture() throws Exception {
-		CatalogueFixture.resetCatalogue(jdbc);
-		importer.importFrom(CatalogueFixture.location(CatalogueFixture.standard().writeTo(dir)));
-	}
+class ProductDetailIT extends StandardCatalogueTest {
 
 	private long idOf(String ref) {
 		return jdbc.sql("SELECT id FROM product WHERE external_ref = :ref").param("ref", ref).query(Long.class).single();
@@ -109,7 +84,16 @@ class ProductDetailIT {
 		detail("P1", "?lang=hi").andExpect(jsonPath("$.title").value("अर्बनवेव क्लासिक टी-शर्ट"))
 			.andExpect(jsonPath("$.description").value("रोज़ाना पहनने के लिए नरम टी-शर्ट।"));
 		detail("P2", "?lang=hi").andExpect(jsonPath("$.title").value("Urbanwave Premium Jeans"));
-		detail("P1", "?lang=fr").andExpect(jsonPath("$.title").value("Urbanwave Classic T-Shirt"));
+	}
+
+	@Test
+	void unsupportedLanguageIsRejectedTheSameWayAsInSearch() throws Exception {
+		detail("P1", "?lang=fr").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+			.andExpect(jsonPath("$.fieldErrors[0].field").value("lang"));
+		mvc.perform(get("/api/v1/products").param("lang", "fr"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 	}
 
 	@Test
