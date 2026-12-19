@@ -37,6 +37,26 @@ Settings come from `DB_URL`, `DB_USER`, `DB_PASSWORD` (defaults match `docker-co
 
 Useful URLs when running: `/actuator/health`, `/v3/api-docs`, `/swagger-ui.html`.
 
+## Catalogue API (tasks T09 to T11)
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/products` | Search and filter. Parameters: `q`, `category` (repeatable slug), `brand` (repeatable id), `minPricePaise`, `maxPricePaise`, `minRating`, `inStock`, `sort` (`relevance`, `price_asc`, `price_desc`, `rating`, `newest`), `lang` (`en`, `hi`), `page` (from 0), `size` (1 to 50). Returns items, paging and facet counts |
+| `GET /api/v1/products/{id}?lang=hi` | Product page: images, specs, seller, variants with price, discount and stock state |
+
+Prices are integer paise. Exact stock is never returned; variants carry `inStock` and `lowStock`.
+
+### Seed data
+
+About 500 fictional products (504 products, 2,490 variants, 504 Hindi translations) are in `backend/src/main/resources/seed/`.
+Load them into a local database with `STOREFRONT_SEED_ENABLED=true` (skipped if products already exist).
+To regenerate the files, run `java tools/GenerateSeed.java` from `backend/`; the output is deterministic.
+Hindi text is machine-generated and needs review by a Hindi speaker (decision D-14).
+
+To load a real catalogue, write `products.tsv`, `variants.tsv` and optionally `translations.tsv` in the same
+tab-separated format (see the header of `CatalogueImporter`) into a folder and set
+`STOREFRONT_SEED_LOCATION=file:/path/to/folder/`. Re-importing updates products and prices and never resets stock.
+
 ## Conventions (task T04)
 
 - Every error is an `ApiError`: `code`, `message`, `correlationId`, optional `fieldErrors`.

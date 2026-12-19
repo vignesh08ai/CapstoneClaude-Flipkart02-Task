@@ -20,7 +20,7 @@ Why, given the requirements:
 | Backend | **Java 21 + Spring Boot** (decided in design review) | Mature transaction management, validation, security |
 | API style | REST over HTTPS, JSON, OpenAPI spec | Simple, well tooled |
 | Database | PostgreSQL | ACID transactions, row-level locking, full-text search, JSONB for specs |
-| Search | PostgreSQL full-text search (+ `pg_trgm`) | Enough for 100 users and p95 < 1 s. Move to OpenSearch only if catalogue/traffic grows |
+| Search | PostgreSQL substring matching on `pg_trgm` GIN indexes: every typed word must appear in the title, brand, description or any translated title (decision D-15) | Handles partial words ("shoe" finds "Shoes") and Hindi without a stemmer. Measured p95 114 ms on 504 products. Move to OpenSearch only if catalogue/traffic grows |
 | Cache / session store | Redis, managed, with persistence (AOF) and a replica with automatic failover | **System of record for guest carts**, plus catalogue read cache and rate-limit counters. Because carts live here, Redis is an availability dependency for cart and checkout (see section 10) |
 | Object storage / CDN | S3-compatible bucket + CDN | Product images, fast page loads (NFR-1) |
 | Background jobs | In-process scheduler (Spring `@Scheduled`) guarded by a **distributed lock (ShedLock on PostgreSQL)** | Simulated status progression. The lock stops two app instances from running the same job twice |
@@ -150,7 +150,7 @@ sequenceDiagram
     U->>A: GET /products?q=shoes&brand=X&price=500-2000&rating=4
     A->>R: lookup cached result
     alt cache miss
-        A->>D: full-text query + filters
+        A->>D: trigram keyword match + filters + facet counts
         D-->>A: rows
         A->>R: store (short TTL)
     end
@@ -277,7 +277,7 @@ The customer-facing order status is derived from its sub-orders (for example "Pa
 
 | NFR | How the architecture addresses it |
 |---|---|
-| NFR-1 Performance | Indexed Postgres queries and full-text index, Redis cache for hot queries, CDN for images, pagination; load test at 100 users with headroom (e.g. 3x) |
+| NFR-1 Performance | Indexed Postgres queries and trigram indexes, Redis cache for hot queries, CDN for images, pagination; load test at 100 users with headroom (e.g. 3x) |
 | NFR-2 Integrity | Single-database ACID transactions, conditional stock update, unique idempotency key, `CHECK (available >= 0)` constraint as a last line of defence |
 | NFR-3 Availability | At least 2 stateless app instances across zones behind a load balancer, health checks, rolling deploys, Multi-AZ managed PostgreSQL and Redis with automatic failover. Database migrations must be backward compatible (expand, then contract) so rolling deploys cause no downtime. 99.9% allows about 43 minutes of downtime a month |
 | NFR-4 Durability | Automated daily backups plus point-in-time recovery, tested restores. Targets: **RPO <= 5 minutes, RTO <= 1 hour**. Only guest carts live solely in Redis (AOF persistence); losing them is an accepted business risk |
@@ -310,7 +310,7 @@ Environments: local (Docker Compose), test, production.
 | Redis holds guest carts, so it is an availability dependency for cart and checkout (and a second stateful component to run for only 100 users) | Managed Redis with AOF and failover replica; browsing keeps working without it. Revisit moving guest carts to PostgreSQL if Redis operations become a burden |
 | Payment call inside the DB transaction holds inventory locks | Acceptable only for the mock adapter with a 3 s timeout. Redesign to reserve, pay, confirm before any real gateway (D-4) |
 | Order flow drifts from the stock count if a status event or cancel races | Optimistic locking on `SUB_ORDER.version`; stock restore happens in the same transaction as the cancel |
-| Hindi search quality: PostgreSQL has no Hindi stemming, and users type Hinglish | Use `simple` text-search config plus `pg_trgm` for Hindi fields; accept basic matching for MVP; OpenSearch if it proves inadequate |
+| Hindi search quality: PostgreSQL has no Hindi stemming, and users type Hinglish | Substring matching with `pg_trgm` works on Hindi text with no stemmer (implemented, D-15). It does not match spelling variants or Hinglish transliteration ("kurta" vs "कुर्ता"); accept for MVP; OpenSearch if it proves inadequate |
 | Guest checkout enables abuse and order enumeration | Rate limiting, unguessable order IDs (UUID) plus phone/email verification on lookup |
 | Polling for status wastes requests | 30 s interval is acceptable at 100 users; upgrade to SSE if needed |
 | Mock payment hides real-gateway complexity (webhooks, pending states) | Adapter models pending/failed/refunded states so a real gateway can replace it |

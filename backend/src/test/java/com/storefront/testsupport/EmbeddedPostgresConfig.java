@@ -3,7 +3,8 @@ package com.storefront.testsupport;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 
-import javax.sql.DataSource;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 
@@ -38,9 +39,17 @@ public class EmbeddedPostgresConfig {
 		}
 	}
 
-	@Bean
+	/**
+	 * Pooled, like the real application. Without a pool every query opens a new connection, which
+	 * costs about 130 ms on Windows and would make latency measurements meaningless.
+	 */
+	@Bean(destroyMethod = "close")
 	@Primary
-	DataSource dataSource() {
-		return SERVER.getPostgresDatabase();
+	HikariDataSource dataSource() {
+		HikariConfig config = new HikariConfig();
+		config.setJdbcUrl(SERVER.getJdbcUrl("postgres", "postgres"));
+		config.setUsername("postgres");
+		config.setMaximumPoolSize(10);
+		return new HikariDataSource(config);
 	}
 }

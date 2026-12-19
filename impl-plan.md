@@ -2,6 +2,21 @@
 
 Derived from `architecture.md` (with decisions D-1 to D-8 from `design-review.md`) and `requirements.md`.
 
+## Progress
+
+| Task | Status | Notes |
+|---|---|---|
+| T01 | Done | Repo layout and CI. The CI workflow has not run on GitHub yet |
+| T02 | Written, not run | `docker-compose.yml` exists; Docker is not installed |
+| T03 | Done | Flyway, baseline migration, migration rules |
+| T04 | Done | Error body, correlation id, idempotency-key handling, OpenAPI |
+| T05 | Partial | Health and probes done; structured logs and metrics not done |
+| T09 | Done | Schema (V2), importer, and generated seed of 504 products. Import format is tab-separated (TSV), not CSV, so values can contain commas |
+| T10 | Done | `GET /api/v1/products`. Search uses trigram matching, see D-15 |
+| T11 | Done | `GET /api/v1/products/{id}` |
+
+All other tasks are not started. 77 automated tests pass.
+
 ## 1. How to Read This Plan
 
 - **Priority:** **P0** = needed for the core buy flow (search, cart, checkout, tracking). **P1** = required by the requirements but not on the critical buy path (cancel/return, Hindi, hardening). **P2** = polish and later.
@@ -35,7 +50,7 @@ Derived from `architecture.md` (with decisions D-1 to D-8 from `design-review.md
 | ID | Task | Pri | Size | Depends on | Reqs |
 |---|---|---|---|---|---|
 | T09 | Catalogue schema: category, brand, seller, product, variant, inventory, `PRODUCT_TRANSLATION`; seed script (about 500 products, 7 categories, 5+ sellers, ratings, placeholder images, machine-translated Hindi) and CSV import | P0 | L | T03 | FR-1.x |
-| T10 | Search and filter API: keyword, category, price, brand, rating, sort, pagination, empty state; full-text index with `pg_trgm` | P0 | L | T09, T04 | FR-1.1 to 1.3 |
+| T10 | Search and filter API: keyword, category, price, brand, rating, sort, pagination, empty state; `pg_trgm` substring matching (D-15) | P0 | L | T09, T04 | FR-1.1 to 1.3 |
 | T11 | Product detail API: images, price, stock, variants, specs, seller; variant-specific price and stock | P0 | M | T09, T04 | FR-1.4 to 1.6 |
 | T12 | Redis cache for hot catalogue queries (short TTL) | P2 | S | T10, T02 | NFR-1 |
 | T13 | Frontend: search box, filter panel, results list, empty state | P0 | L | T10, T06 | FR-1.1 to 1.3 |
