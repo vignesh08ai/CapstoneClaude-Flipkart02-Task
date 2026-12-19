@@ -19,9 +19,11 @@ Derived from `architecture.md` (with decisions D-1 to D-8 from `design-review.md
 | T10 | Done | `GET /api/v1/products`. Search uses trigram matching, see D-15 |
 | T11 | Done | `GET /api/v1/products/{id}` |
 | T13 | Done | `/en/search` and `/hi/search`: server-rendered product cards (picture, price, M.R.P. and % off, rating, out-of-stock), filter panel (category, brand, price, rating) and sort as a GET form driven by the address, paging, empty state and plain error state. Hindi text pending review (D-14). Product titles link to the product page (T14). See D-22 |
-| T14 | Done | `/en/products/{id}` and `/hi/products/{id}`: server-rendered images, title, brand, seller, specifications, price with M.R.P. and % off, stock state, return window or "Not returnable" (FR-5.3), and a variant chooser made of plain links (`?variant=ID`, works without JavaScript). Sold-out variants are marked; Add to cart is shown disabled with a note because the cart is T17 (FR-1.6). Unknown or invalid ids give the localised not-found page; a failing backend gives a plain error. **Images do not change with the variant**: the API returns only product-level images (FR-1.5 partly met). Hindi text pending review (D-14). See D-23 |
+| T14 | Done | `/en/products/{id}` and `/hi/products/{id}`: server-rendered images, title, brand, seller, specifications, price with M.R.P. and % off, stock state, return window or "Not returnable" (FR-5.3), and a variant chooser made of plain links (`?variant=ID`, works without JavaScript). Sold-out variants are marked; Add to cart is disabled for them with the reason (FR-1.6) and works for in-stock variants since T17. Unknown or invalid ids give the localised not-found page; a failing backend gives a plain error. **Images do not change with the variant**: the API returns only product-level images (FR-1.5 partly met). Hindi text pending review (D-14). See D-23 |
+| T17 | Done | Backend: migration V4 (`cart`, `cart_item`, removed with the session by cascade), `GET /api/v1/cart`, `POST /api/v1/cart/items`, `PATCH` and `DELETE /api/v1/cart/items/{variantId}`, `DELETE /api/v1/cart`. Stock and 10-per-line limits (refused, cart unchanged), 50 lines per cart, atomic add, per-session access. Frontend: `src/lib/cart.ts`, working Add to cart on the product page, `/en/cart` and `/hi/cart`, Cart link in the header. Limits 10 and 50 are guesses to be confirmed by the owner (D-24, D-25, D-26). Does not reserve stock |
+| T19 | Partial | **Built (the part that needs no pricing):** cart page with lines, catalogue unit price and quantity x price, quantity change, remove, stock-limit and out-of-stock messages, empty, loading and error states, live-region announcements, English and Hindi. **Not built (blocked by T15a, T15):** % off per line, coupon entry and removal, per-shipment delivery charge, subtotal and live totals (FR-2.2, FR-2.5 to FR-2.10). The page says delivery charges, discounts and coupons come later. No item count in the header (D-26) |
 
-All other tasks are not started. 206 backend and 227 frontend automated tests pass, plus 72 end-to-end smoke checks.
+All other tasks are not started. 241 backend and 284 frontend automated tests pass, plus 86 end-to-end smoke checks.
 
 **Code review before the first pull request (see `code-review.md`):** 13 findings fixed, with coverage gates, a dependency
 check and a smoke test added to CI. Parts of later tasks are already done as a result: from **T37** (rate limit on session
@@ -142,7 +144,7 @@ Everything else can run beside this chain:
 |---|---|---|
 | A. Backend core | T01, T03, T04, T09, T20, T21, T22, T23, T24 | immediately |
 | B. Catalogue | T10, T11, T13, T14 | T09 done (backend) and T06 done (frontend) |
-| C. Cart | T15, T15a (on hold), T17, T19 | T09 and T07 done; T19 also needs T15a |
+| C. Cart | T15, T15a (on hold), T17 (done), T19 (partly done) | T09 and T07 done; the rest of T19 needs T15a |
 | D. Tracking | T26, T27, T28, T29, T30 | T20 done |
 | E. Returns | T31, T32, T33, T34 | T26 and T22 done |
 | F. Infrastructure | T35, T36 | T01 done, so it can run **in parallel from week one** |
@@ -200,7 +202,7 @@ Suggested milestones:
 |---|---|---|
 | B-1 or B-2 arrive late | Totals and return behaviour are wrong at release | Ask the business now; placeholders keep work moving |
 | T23 is the largest and most coupled task | Delay stalls the critical path | Build it first among Phase 4 tasks; keep T21 and T22 independently testable |
-| T15 and T15a on hold | Totals, coupons and the whole checkout (T23, T25) cannot be finished; the critical path is stopped at T23 | Build T07 and T17 (cart without totals) in the meantime; decide when to resume pricing |
+| T15 and T15a on hold | Totals, coupons and the whole checkout (T23, T25) cannot be finished; the critical path is stopped at T23 | T07 and T17 (cart without totals) and the unpriced part of T19 are built; decide when to resume pricing |
 | Payment inside the transaction (D-4) | Must be redesigned before a real gateway | Tracked as T44, which must finish before any real-gateway work |
 | Hindi search quality | NFR-7 may fall short | T39 checks early; keep the search behind an interface |
 

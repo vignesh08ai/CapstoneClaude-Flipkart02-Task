@@ -74,13 +74,13 @@ flowchart TB
 
 | Component | Responsibilities | Requirements |
 |---|---|---|
-| **Web frontend** | Search/filter UI (server-rendered results, T13), product page with variant selector (server-rendered, T14), cart, checkout, order timeline, return/cancel screens; language switch (EN/HI), INR formatting, accessible and responsive layout; polls order status every <= 30 s | FR-1.x to FR-5.x, NFR-5, 6, 7 |
+| **Web frontend** | Search/filter UI (server-rendered results, T13), product page with variant selector (server-rendered, T14), cart page (browser-rendered, T17; totals on hold), checkout, order timeline, return/cancel screens; language switch (EN/HI), INR formatting, accessible and responsive layout; polls order status every <= 30 s | FR-1.x to FR-5.x, NFR-5, 6, 7 |
 | **CDN / object storage** | Serves product images and static bundles | NFR-1 |
 | **Load balancer / gateway** | TLS termination (HTTPS only), routing, health checks, basic rate limiting | NFR-3, NFR-8 |
 | **API layer** | Request validation, authentication/guest-session resolution, error mapping, idempotency-key handling, OpenAPI contract | FR-3.6, NFR-8, NFR-9 |
 | **Guest session** | **No registration or login (D-17).** Creates a guest session on first visit: a random 256-bit token in an httpOnly, Secure, SameSite cookie, stored only as a hash in PostgreSQL, expiring after 30 days of inactivity. The session owns the cart and the orders placed from it. CSRF protection for state-changing requests. Whenever a visit renews the session the cookie is sent again, so the browser's copy lasts as long as the server's. Starting a session is rate limited per client address (default 20 a minute, `429 RATE_LIMITED` with `Retry-After`). Guest order lookup (order ID + phone/email) with rate limiting and a generic "not found" response so order IDs cannot be probed. Also authenticates internal callers (service token) for the status-event endpoint, which is never exposed publicly | FR-2.3, FR-4.1, NFR-8 |
 | **Catalogue & search** | Products, variants, categories, brands, sellers, ratings; keyword search and combined filters (category, price, brand, rating); sorting and pagination | FR-1.1 to FR-1.6 |
-| **Cart** | Add/update/remove lines; limit quantity to stock; compute subtotal, discounts, delivery estimate through a pricing service. The cart belongs to a guest session and persists in PostgreSQL; it is removed with the session after 30 days of inactivity | FR-2.x |
+| **Cart** | Add/update/remove lines; limit quantity to stock and to 10 per line (50 lines per cart, D-24); a refused change leaves the cart as it was (D-25). **Built (T17):** lines with catalogue unit price and quantity x price, no totals. **On hold (T15, T15a):** subtotal, discounts, delivery estimate through the pricing service. The cart belongs to a guest session and persists in PostgreSQL (`cart`, `cart_item`); it is removed with the session after 30 days of inactivity, by the database's cascade, with no expiry of its own. It does not reserve stock | FR-2.x |
 | **Pricing (inside Cart/Checkout)** | Single calculation used by cart and checkout, behind an interface: product discount (MRP vs selling price), one coupon (validated for window, minimum value, usage limit), coupon shared across lines in proportion to value, delivery ₹40 per seller shipment free at ₹500 or more after discounts, integer paise with remainder to the largest line. Coupon `used_count` is incremented inside the order transaction so the usage limit cannot be exceeded | FR-2.2, FR-2.5 to 2.10 |
 | **Inventory** | Stock per variant; atomic decrement at order placement; restore on cancel/return; prevents overselling | FR-3.3, FR-3.4, FR-5.1, NFR-2 |
 | **Checkout & Order** | Address capture and PIN validation; re-validates cart prices and stock at placement; splits the cart into one **sub-order per seller**; creates the order, sub-orders and lines in one transaction together with inventory deduction; idempotent placement; confirmation | FR-3.x |
@@ -111,8 +111,10 @@ erDiagram
     GUEST_SESSION ||--o{ ORDER : placed_in
     GUEST_SESSION ||--o| CART : owns
     GUEST_SESSION { uuid id string token_hash timestamp created_at timestamp last_seen_at timestamp expires_at }
-    CART ||--o{ CART_LINE : has
-    CART_LINE }o--|| VARIANT : refers
+    CART ||--o{ CART_ITEM : has
+    CART_ITEM }o--|| VARIANT : refers
+    CART { uuid session_id timestamp created_at timestamp updated_at }
+    CART_ITEM { uuid session_id bigint variant_id int quantity timestamp added_at timestamp updated_at }
     ORDER ||--o{ SUB_ORDER : split_by_seller
     ORDER ||--o{ PAYMENT : attempts
     SUB_ORDER ||--o{ ORDER_LINE : contains
@@ -160,7 +162,9 @@ sequenceDiagram
 
 The results page is rendered on the server (T13): the Next.js server calls this endpoint directly, so products are in the HTML without JavaScript. Filters and sorting are a plain GET form, and every choice (including price in whole rupees and a 1-based page number) lives in the page address; the page converts rupees to paise and drops any value the API would reject. If the API cannot be reached the page shows a plain-language error with a retry link instead of failing (decision D-22).
 
-The product page (T14) is rendered the same way from `GET /api/v1/products/{id}`: `/[locale]/products/[id]`. The chosen variant is the `variant` parameter of the address and each variant is a plain link, so price, discount and stock change without JavaScript (decision D-23). Price and stock come from the chosen variant; images are the product's, because the API does not link images to variants. A variant with no stock is marked and Add to cart stays disabled for every variant until the cart exists (T17). A product with a return window of 0 days shows "Not returnable" (FR-5.3). An id that is not a positive whole number, or one the API does not know, shows the localised not-found page; a failing API shows a plain error with a retry link.
+The product page (T14) is rendered the same way from `GET /api/v1/products/{id}`: `/[locale]/products/[id]`. The chosen variant is the `variant` parameter of the address and each variant is a plain link, so price, discount and stock change without JavaScript (decision D-23). Price and stock come from the chosen variant; images are the product's, because the API does not link images to variants. A variant with no stock is marked and Add to cart is enabled for an in-stock variant and disabled, with the reason, for a sold-out one (T17, FR-1.6). A product with a return window of 0 days shows "Not returnable" (FR-5.3). An id that is not a positive whole number, or one the API does not know, shows the localised not-found page; a failing API shows a plain error with a retry link.
+
+The cart (T17) is read and changed from the browser through `/api/v1/cart` (decision D-26): the cart belongs to the visitor's session cookie, so the page is not rendered on the server. Adding is one SQL statement (`INSERT ... ON CONFLICT DO UPDATE ... WHERE` the new quantity is within stock and the line limit), so two overlapping adds to one line queue on the row and cannot pass the stock or create a second line. A refused change returns 409 or 422 and changes nothing (D-25). The page shows each line's catalogue price and quantity x price and states that delivery charges, discounts and coupons come later; the totals, coupons and delivery charge of T15 and T15a are not built.
 
 There is no cache in the first release. If load tests ever show a need (task T12), a Redis cache for hot queries can be added in front of the database without changing this flow.
 

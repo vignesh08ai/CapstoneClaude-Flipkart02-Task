@@ -20,3 +20,12 @@ migration must work with the previous application version.
 ## Money
 
 Amounts are `BIGINT` paise. Never `NUMERIC` or floating point.
+
+## Current migrations
+
+| Version | File | What it adds |
+|---|---|---|
+| V1 | `V1__baseline.sql` | Baseline and the scheduler lock table |
+| V2 | `V2__catalogue.sql` | Catalogue: categories, brands, sellers, products, variants, inventory, images, search indexes |
+| V3 | `V3__guest_session.sql` | Guest sessions |
+| V4 | `V4__guest_cart.sql` | Guest cart: `cart` (one row per session) and `cart_item` (one row per variant). New tables only; both are deleted by `ON DELETE CASCADE` when their session or variant is deleted, so a cart can never outlive its session. A test that empties `guest_session` must use `TRUNCATE guest_session CASCADE` now |

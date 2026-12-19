@@ -30,7 +30,7 @@ import com.storefront.testsupport.IntegrationTest;
  * named after the requirement it checks (FR_1_4 is FR-1.4) and runs against ALL 504 products of the real
  * seed catalogue, so a data problem in any single product is found, not just in a hand-made example.
  *
- * Requirements for cart, checkout, orders and returns are not implemented yet, so they have no test here;
+ * Requirements for pricing totals, coupons, checkout, orders and returns are not implemented yet, so they have no test here;
  * verify/reports/verification-report.md lists which requirements are covered by a task and what state it is in.
  */
 @IntegrationTest
@@ -234,6 +234,52 @@ class RequirementsAcceptanceIT {
 			List<Boolean> variantStock = JsonPath.read(pages.get((Integer) p.get("id")), "$.variants[*].inStock");
 			assertThat(variantStock.contains(true)).as("product %s", p.get("id")).isEqualTo(inStock);
 		}
+	}
+
+	// ---- the guest cart (T17): FR-1.6, FR-2.1, FR-2.3, FR-2.4 on every variant of the real seed ----
+
+	@Test
+	void FR_1_6_FR_2_1_FR_2_4_everySeedVariantCanBeAddedUpToItsStockAndNotBeyondAndSoldOutOnesNever() throws Exception {
+		var started = mvc.perform(MockMvcRequestBuilders.post("/api/v1/session").with(request -> {
+			request.setRemoteAddr("10.99.0.1");
+			return request;
+		})).andReturn().getResponse();
+		String setCookie = started.getHeader("Set-Cookie");
+		jakarta.servlet.http.Cookie cookie = new jakarta.servlet.http.Cookie("__Host-sid", setCookie.substring(setCookie.indexOf('=') + 1, setCookie.indexOf(';')));
+		String csrf = JsonPath.read(started.getContentAsString(), "$.csrfToken");
+
+		List<Map<String, Object>> variants = jdbc.sql("SELECT v.id, COALESCE(i.available, 0) AS available FROM variant v LEFT JOIN inventory i ON i.variant_id = v.id ORDER BY v.id")
+			.query().listOfRows();
+		int soldOut = 0;
+		int bought = 0;
+		for (Map<String, Object> row : variants) {
+			long id = ((Number) row.get("id")).longValue();
+			int available = ((Number) row.get("available")).intValue();
+			int fits = Math.min(available, 10);
+			if (available == 0) {
+				soldOut++;
+				assertThat(addToCart(cookie, csrf, id, 1)).as("sold-out variant %d is refused", id).isEqualTo(409);
+				continue;
+			}
+			bought++;
+			assertThat(addToCart(cookie, csrf, id, fits)).as("variant %d: the most that fits is accepted", id).isEqualTo(200);
+			assertThat(addToCart(cookie, csrf, id, 1)).as("variant %d: one more than stock or limit is refused", id).isIn(409, 422);
+			var line = body(get("/api/v1/cart").cookie(cookie));
+			List<Integer> quantity = JsonPath.read(line, "$.items[?(@.variantId == " + id + ")].quantity");
+			assertThat(quantity).as("variant %d: the refused add left the cart unchanged", id).containsExactly(fits);
+			mvc.perform(MockMvcRequestBuilders.delete("/api/v1/cart/items/" + id).cookie(cookie).header("X-CSRF-Token", csrf));
+		}
+		assertThat(soldOut).as("the seed has sold-out variants").isPositive();
+		assertThat(bought).as("the seed has variants in stock").isPositive();
+		// FR-2.3: the cart is on the server, bound to the session, not in the browser
+		assertThat(addToCart(cookie, csrf, ((Number) variants.get(0).get("id")).longValue(), 1)).isIn(200, 409);
+		mvc.perform(MockMvcRequestBuilders.delete("/api/v1/cart").cookie(cookie).header("X-CSRF-Token", csrf));
+	}
+
+	private int addToCart(jakarta.servlet.http.Cookie cookie, String csrf, long variantId, int quantity) throws Exception {
+		return mvc.perform(MockMvcRequestBuilders.post("/api/v1/cart/items").cookie(cookie).header("X-CSRF-Token", csrf)
+			.contentType(MediaType.APPLICATION_JSON).content("{\"variantId\":" + variantId + ",\"quantity\":" + quantity + "}"))
+			.andReturn().getResponse().getStatus();
 	}
 
 	// ---- return windows (D-10, FR-5.2, FR-5.3) as the product page shows them ----

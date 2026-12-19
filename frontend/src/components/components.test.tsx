@@ -97,6 +97,16 @@ describe("Header", () => {
     expect(screen.getByRole("search")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Choose language" })).toBeInTheDocument();
   });
+
+  it("links to the cart in each language", () => {
+    renderWithIntl(<Header />, "en");
+    expect(screen.getByRole("link", { name: "Cart" })).toHaveAttribute("href", "/en/cart");
+  });
+
+  it("links to the cart in Hindi", () => {
+    renderWithIntl(<Header />, "hi");
+    expect(screen.getByRole("link", { name: "कार्ट" })).toHaveAttribute("href", "/hi/cart");
+  });
 });
 
 describe("Footer", () => {

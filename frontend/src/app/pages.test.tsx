@@ -216,7 +216,7 @@ describe("product detail page", () => {
     await renderProduct("1", {}, "hi");
     expect(sent(spy).searchParams.get("lang")).toBe("hi");
     expect(screen.getByRole("heading", { level: 1, name: "कीराया इको कुर्ता" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "कार्ट में जोड़ें" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "कार्ट में जोड़ें" })).toBeEnabled();
   });
 
   it("shows the not-found page when the backend says the product does not exist", async () => {

@@ -67,6 +67,8 @@ const mutations = [
   text("README.md", (t) => t.replace("per minute, default 20)", "per minute, default 50)"), /rate limit/, "a rate limit that differs from the configuration"),
   append("README.md", "Set `STOREFRONT_FOO` to switch foo on.", /Environment variables/, "an environment variable the application does not read"),
   append("README.md", "Use `GET /api/v1/orders` to list orders.", /Every endpoint in README/, "an endpoint no controller serves"),
+  text("README.md", (t) => t.replace(/^\| `DELETE \/api\/v1\/cart` \|.*\n/m, ""), /Every endpoint in README/, "a cart endpoint the README forgot to document"),
+  append("README.md", "Use `POST /api/v1/cart/checkout` to buy.", /Every endpoint in README/, "a cart endpoint no controller serves"),
   append("README.md", "Run `npm run nonexistent` to start it.", /npm command/, "an npm script that does not exist"),
   text("README.md", (t) => t.replaceAll("__Host-sid", "__Host-session"), /Cookie and header names/, "a wrong cookie name"),
   text("README.md", (t) => t.replace("optional `fieldErrors`", "optional `field`"), /error body/, "an error body field that does not exist"),

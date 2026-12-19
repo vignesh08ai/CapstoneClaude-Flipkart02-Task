@@ -46,7 +46,7 @@ class SessionConcurrencyIT {
 
 	@BeforeEach
 	void clean() {
-		jdbc.sql("TRUNCATE guest_session").update();
+		jdbc.sql("TRUNCATE guest_session CASCADE").update();
 	}
 
 	/** Runs the tasks at the same moment on separate threads and returns their results. */

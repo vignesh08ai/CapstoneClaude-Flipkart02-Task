@@ -52,7 +52,7 @@ class GuestSessionIT {
 
 	@BeforeEach
 	void clean() {
-		jdbc.sql("TRUNCATE guest_session").update();
+		jdbc.sql("TRUNCATE guest_session CASCADE").update();
 	}
 
 	/** What a browser holds after starting a session. */

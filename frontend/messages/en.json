@@ -7,7 +7,8 @@
   "Common": {
     "skipToContent": "Skip to main content",
     "homeLink": "Storefront home",
-    "languageNav": "Choose language"
+    "languageNav": "Choose language",
+    "cartLink": "Cart"
   },
   "Search": {
     "label": "Search products",
@@ -68,7 +69,6 @@
     "lowStock": "Only a few left",
     "outOfStock": "Out of stock",
     "addToCart": "Add to cart",
-    "cartSoon": "Adding to the cart is not available yet. It is coming soon.",
     "cannotAddOutOfStock": "This variant is out of stock, so it cannot be added to the cart. Choose another variant.",
     "returnable": "Returnable within {days, plural, one {# day} other {# days}} of delivery",
     "notReturnable": "Not returnable",
@@ -77,7 +77,12 @@
     "seller": "Seller",
     "errorTitle": "We could not load this product",
     "errorBody": "The shop is not responding right now. Please wait a moment and try again.",
-    "tryAgain": "Try again"
+    "tryAgain": "Try again",
+    "adding": "Adding to the cart…",
+    "added": "Added to the cart.",
+    "viewCart": "View cart",
+    "addFailed": "Could not add to the cart. {reason}",
+    "cartLimitReached": "You already have the most you can buy of this item in your cart."
   },
   "Home": {
     "title": "Welcome to Storefront",
@@ -92,5 +97,41 @@
     "title": "Page not found",
     "body": "The page you are looking for does not exist.",
     "backHome": "Go back to the home page"
+  },
+  "Cart": {
+    "title": "Your cart",
+    "itemCount": "{count, plural, one {# item} other {# items}}",
+    "loading": "Loading your cart…",
+    "errorTitle": "We could not load your cart",
+    "errorBody": "The shop is not responding right now. Please wait a moment and try again.",
+    "tryAgain": "Try again",
+    "emptyTitle": "Your cart is empty",
+    "emptyBody": "Items you add are kept here for 30 days after your last visit on this device.",
+    "continueShopping": "Continue shopping",
+    "pricingNote": "Delivery charges, discounts and coupons are not included yet. They will be added in a later step, before you pay.",
+    "lines": "Items in your cart",
+    "unitPrice": "Price: {amount}",
+    "lineSum": "{quantity} at {unit} each: {amount}",
+    "quantityLabel": "Quantity of {title}",
+    "decrease": "Decrease quantity of {title}",
+    "increase": "Increase quantity of {title}",
+    "remove": "Remove",
+    "removeLabel": "Remove {title} from the cart",
+    "maxReachedStock": "Only {count} available. You have the most you can buy.",
+    "maxReachedLimit": "You can buy at most {count} of one item at a time.",
+    "outOfStockLine": "This item is now out of stock. Remove it from the cart.",
+    "reducedLine": "Only {count} left, but you have {quantity} in your cart. Reduce the quantity.",
+    "announceQuantity": "{title}: quantity is now {count}.",
+    "announceRemoved": "{title} was removed from the cart.",
+    "announceLoaded": "Your cart has {count, plural, one {# item} other {# items}}.",
+    "working": "Updating your cart…",
+    "error_OUT_OF_STOCK": "This item is out of stock. Your cart has not been changed.",
+    "error_INSUFFICIENT_STOCK": "There is not enough stock for that quantity. Your cart has not been changed.",
+    "error_QUANTITY_LIMIT_EXCEEDED": "You can buy at most {count} of one item at a time. Your cart has not been changed.",
+    "error_CART_FULL": "Your cart is full. Remove an item before adding another.",
+    "error_VARIANT_NOT_FOUND": "This item is no longer sold.",
+    "error_CART_ITEM_NOT_FOUND": "That item is no longer in your cart. The cart has been refreshed.",
+    "error_network": "The shop could not be reached. Check your connection and try again.",
+    "error_other": "Something went wrong. Please try again."
   }
 }

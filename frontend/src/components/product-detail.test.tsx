@@ -72,10 +72,15 @@ describe("ProductDetailView", () => {
     expect(screen.getByRole("link", { name: /XL, Red.*Out of stock/ })).toBeInTheDocument();
   });
 
-  it("keeps Add to cart disabled for an in-stock variant too, saying the cart is not built yet", () => {
+  it("enables Add to cart for an in-stock variant (FR-2.1)", () => {
     view();
+    expect(screen.getByRole("button", { name: "Add to cart" })).toBeEnabled();
+  });
+
+  it("keeps Add to cart disabled for a sold-out variant and says why (FR-1.6)", () => {
+    view({ variantId: 13 });
     expect(screen.getByRole("button", { name: "Add to cart" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add to cart" })).toHaveAccessibleDescription(/not available yet/);
+    expect(screen.getByRole("button", { name: "Add to cart" })).toHaveAccessibleDescription(/cannot be added to the cart/);
   });
 
   it("uses the default variant when the requested one is not this product's", () => {

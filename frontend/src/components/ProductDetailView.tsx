@@ -4,6 +4,7 @@ import { Link } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
 import { isShowableImage, pickVariant, type ProductDetail, type ProductVariant } from "@/lib/catalogue";
 import { formatPaise } from "@/lib/money";
+import AddToCartButton from "./AddToCartButton";
 
 interface Props {
   /** Undefined when the backend could not be reached. */
@@ -137,13 +138,8 @@ export default function ProductDetailView({ product, productId, variantId }: Pro
                 {variant.inStock ? (variant.lowStock ? t("lowStock") : t("inStock")) : t("outOfStock")}
               </p>
 
-              {/* FR-1.6: a sold-out variant can never be added. The cart itself is task T17, so the button is off for every variant for now. */}
-              <button type="button" disabled aria-describedby="cart-note" className="add-to-cart">
-                {t("addToCart")}
-              </button>
-              <p id="cart-note" className="muted">
-                {variant.inStock ? t("cartSoon") : t("cannotAddOutOfStock")}
-              </p>
+              {/* FR-1.6: a sold-out variant can never be added; the button says why. */}
+              <AddToCartButton variantId={variant.id} inStock={variant.inStock} />
             </>
           ) : (
             <p className="out-of-stock">{t("outOfStock")}</p>

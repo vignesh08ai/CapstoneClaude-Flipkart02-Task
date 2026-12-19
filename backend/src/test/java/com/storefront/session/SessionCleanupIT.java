@@ -25,7 +25,7 @@ class SessionCleanupIT {
 
 	@BeforeEach
 	void clean() {
-		jdbc.sql("TRUNCATE guest_session").update();
+		jdbc.sql("TRUNCATE guest_session CASCADE").update();
 	}
 
 	private void insert(String expires) {

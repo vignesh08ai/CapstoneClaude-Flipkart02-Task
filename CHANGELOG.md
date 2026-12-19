@@ -9,7 +9,7 @@ had a release yet, so everything sits under Unreleased.
 ### Added
 
 - Requirements (`requirements.md`), architecture (`architecture.md`), design
-  review with 23 recorded decisions (`design-review.md`) and a dependency-ordered
+  review with 26 recorded decisions (`design-review.md`) and a dependency-ordered
   implementation plan of 45 tasks (`impl-plan.md`).
 - Spring Boot 4.2.1 backend on Java 21 with Flyway migrations (baseline,
   catalogue, guest sessions), a single error body with correlation id,
@@ -24,7 +24,7 @@ had a release yet, so everything sits under Unreleased.
   minute per client.
 - Next.js 16 frontend with English and Hindi routes, an accessible page shell,
   search page, runtime `/api` proxy to the backend and an exact money formatter.
-- 206 backend tests and 227 frontend tests, with coverage gates (backend 95%
+- 241 backend tests and 284 frontend tests, with coverage gates (backend 95%
   lines and 84% branches; frontend 97% lines and 92% branches).
 - Verification suite in `verify/` (15 steps): tests, dependency vulnerability
   scan, document structure and consistency checks, diagram parsing, encoding
@@ -41,12 +41,32 @@ had a release yet, so everything sits under Unreleased.
   images, brand, seller, key specifications, price with M.R.P. and percentage off, stock
   state, return window or "Not returnable", and a variant chooser made of plain links
   (`?variant=ID`) that works without JavaScript. Sold-out variants are marked; Add to cart is
-  disabled with a note until the cart exists (T17). Unknown ids show the localised not-found
+  disabled for them with the reason. Unknown ids show the localised not-found
   page and a failing backend shows a plain error. Product titles in search results now link
   to this page. Hindi text pending review (D-14).
+- Guest cart (T17, FR-2.1, FR-2.3, FR-2.4; part of T19): `GET /api/v1/cart`,
+  `POST /api/v1/cart/items`, `PATCH` and `DELETE /api/v1/cart/items/{variantId}`
+  and `DELETE /api/v1/cart`, stored in PostgreSQL against the guest session
+  (migration V4) and removed with it after 30 days. Quantity is limited to stock
+  and to 10 per variant, a cart holds at most 50 variants, a refused change
+  leaves the cart unchanged, and adding the same variant twice is atomic under
+  concurrent requests (D-24, D-25). Add to cart now works on the product page for
+  in-stock variants. A cart page at `/en/cart` and `/hi/cart` shows each line's
+  catalogue price and quantity x price, with quantity change, remove, stock-limit
+  messages and empty, loading and error states, announced to screen readers
+  (D-26). It shows no total, delivery charge, discount or coupon: pricing and
+  coupons (T15, T15a) are on hold, and the page says so. Hindi text pending
+  review (D-14). The 10-per-line and 50-per-cart limits are guesses for the
+  owner to confirm.
 
 ### Changed
 
+- A fractional number where a whole number is expected in a JSON body (for example a quantity of
+  1.5) is now rejected with 400 instead of being cut to a whole number
+  (`spring.jackson.deserialization.accept-float-as-int=false`).
+- The document check "Every endpoint in README exists in a controller" now also reads the cart
+  controller and matches whole addresses (`DELETE /api/v1/cart` is no longer satisfied by the
+  line for `DELETE /api/v1/cart/items/{variantId}`); the self-test has two new situations (41).
 - The document check "Limits and languages documented in README match the code" now reads the
   100-character keyword cut from `frontend/src/lib/catalogue.ts`, where it is made once, instead
   of a copy in the search page; the self-test damages that line to prove the check notices.
