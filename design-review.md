@@ -1,0 +1,55 @@
+# Design Review: Architecture
+
+Reviewed: `architecture.md` (commit `82af5e0`) against `requirements.md`.
+Reviewer role: senior reviewer, before any production code is written.
+Outcome: **approved with changes.** All "Fixed" items are applied in `architecture.md`.
+
+## 1. Verdict
+
+The overall shape is sound: a modular monolith on PostgreSQL fits 100 concurrent users, and the conditional-`UPDATE` approach to stock is correct. The review found **4 high-severity issues**, **8 medium** and **4 low**. The high ones were correctness gaps, not style points.
+
+## 2. Findings
+
+Severity: **High** = would cause wrong behaviour or a rework of the design. **Medium** = a gap that would surface during build. **Low** = clarity or hygiene.
+
+| # | Sev | Finding | Resolution | Status |
+|---|---|---|---|---|
+| F-1 | High | **Payment call sits inside the DB transaction** (sequence 6.2), holding inventory row locks during an external call. Fine for a mock, a bottleneck and failure source with a real gateway. | Owner chose to keep the single transaction for the mock (D-4). Added a 3 s timeout, void-on-commit-failure, and an explicit rule that the flow **must be redesigned before a real gateway**. | Accepted with constraint |
+| F-2 | High | **Multi-seller carts not handled.** The user story shows seller info, but the design had one status per order. Items from different sellers ship separately. | Split into **one sub-order per seller**; status, cancel and tracking move to `SUB_ORDER` (D-1). | Fixed |
+| F-3 | High | **Redis contradiction.** Guest carts were stored in Redis, yet the document said the system stays correct if Redis is lost. Guest carts would be lost, breaking FR-2.3. | Owner chose to keep guest carts in Redis (D-2). The text now says Redis is the source of truth for guest carts, requires AOF persistence and a failover replica, and lists the availability impact. | Fixed (risk accepted) |
+| F-4 | High | **Scheduler runs on every instance.** With 2+ app instances the status simulator would fire twice and double-advance orders. | Added ShedLock (PostgreSQL lock) to the scheduler. | Fixed |
+| F-5 | Medium | **Return window is per category, but returns were per order.** One order can mix categories, and later config changes would alter old orders. | Returns are now per order line with a quantity; `return_window_days` is copied onto the line at placement. | Fixed |
+| F-6 | Medium | **State machine incomplete.** No return states beyond one box, no rejected return, no failed delivery, and Delivered was both terminal and returnable. | Separate return-request state machine; added `DeliveryFailed`. | Fixed |
+| F-7 | Medium | **Race between cancel and "Shipped" event.** Both could succeed and leave stock restored for a shipped item. | Optimistic locking on `SUB_ORDER.version`; stock restore in the same transaction as the cancel. | Fixed |
+| F-8 | Medium | **No price re-validation at checkout.** A price can change between add-to-cart and order. | Checkout re-validates prices and stock; on change returns 409 with new totals. | Fixed |
+| F-9 | Medium | **Payment was one-to-one with order.** Retrying after a failed attempt needs several payment rows. | `ORDER` to `PAYMENT` is now one-to-many. | Fixed |
+| F-10 | Medium | **Idempotency key weak.** Reusing a key with a different payload would return a wrong order. | Key unique per user/session, plus `request_hash` check. | Fixed |
+| F-11 | Medium | **Internal status endpoint unauthenticated.** Anyone who reached it could mark orders Delivered. | Service credential required; not routable from the internet. | Fixed |
+| F-12 | Medium | **Hindi content and search.** No place for Hindi product text, and PostgreSQL has no Hindi stemming. | Added `PRODUCT_TRANSLATION` with English fallback; search uses `simple` config plus `pg_trgm` for Hindi (basic quality accepted for MVP). | Fixed (limitation noted) |
+| F-13 | Low | Money type not stated; floating point risk. | Integer paise (`bigint`) throughout. | Fixed |
+| F-14 | Low | Ratings had a column but no source. Reviews are not in the requirements. | Documented as seeded/imported data. | Fixed |
+| F-15 | Low | Frontend left as "Next.js or Vite SPA". Product pages benefit from server rendering (SEO, first paint). | Next.js chosen. | Fixed |
+| F-16 | Low | No RPO/RTO, no personal-data handling (phone, email, address). | RPO <= 5 min, RTO <= 1 h; encryption at rest, no PII in logs, retention period needed (DPDP Act). | Fixed |
+
+## 3. Agreed Design Decisions
+
+| ID | Decision | Rationale | Decided by |
+|---|---|---|---|
+| D-1 | One sub-order per seller; status, cancel and tracking per sub-order; returns per order line | Sellers ship separately; per-category return windows | Owner |
+| D-2 | Keep Redis, with guest carts stored in it (AOF persistence, failover replica) | Owner preference. Trade-off: Redis becomes an availability dependency for cart and checkout | Owner |
+| D-3 | Backend: Java 21 + Spring Boot | Transaction support, mature ecosystem | Owner |
+| D-4 | Keep a single transaction for stock deduction and payment, **for the mock gateway only**; redesign to reserve, pay, confirm before any real gateway | Simplest correct design today; known limit recorded | Owner |
+| D-5 | Frontend: Next.js with server-side rendering | SEO and performance for product pages | Reviewer (proposed, not objected to) |
+| D-6 | Optimistic locking on sub-order status changes | Prevents cancel/ship races | Reviewer |
+| D-7 | Money as integer paise | Avoids rounding errors | Reviewer |
+| D-8 | RPO <= 5 min, RTO <= 1 hour | Not given in requirements; sensible for 99.9% | Reviewer (**needs confirmation**) |
+
+## 4. Open Items
+
+1. **Confirm D-5 and D-8**, which I proposed and you have not yet explicitly agreed to.
+2. ~~`requirements.md` out of step with the design.~~ **Resolved:** FR-4.2, FR-4.3, FR-5.1, FR-5.2 and FR-5.5 now describe per-shipment status and per-item returns.
+3. **Undefined business rules** (carried over): discount rules, delivery-charge rules, return windows per category, retention period for personal data.
+4. **Remaining risk from D-2:** if Redis is down, guests cannot use the cart or check out. Revisit if running Redis proves costly.
+5. **Remaining risk from D-4:** the payment-in-transaction flow is a known time bomb. It is safe only while the gateway is a mock.
+6. **Hindi search quality** is basic. Test with real Hindi and Hinglish queries early.
+7. **Load test:** verify 100 concurrent users with 3x headroom, and a concurrent checkout test on a stock level of 1 to prove no overselling.

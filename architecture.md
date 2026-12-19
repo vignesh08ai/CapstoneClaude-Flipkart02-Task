@@ -16,14 +16,14 @@ Why, given the requirements:
 
 | Layer | Choice | Rationale |
 |---|---|---|
-| Frontend | React + TypeScript (Next.js or Vite SPA), responsive CSS, `react-i18next` | Responsive web/mobile web (NFR-6), English/Hindi (NFR-7), strong accessibility tooling for WCAG 2.1 AA (NFR-5) |
-| Backend | Java 21 + Spring Boot (alternative: Node.js/NestJS) | Mature transaction management, validation, security |
+| Frontend | React + TypeScript on **Next.js** (server-side rendering for catalogue/product pages), responsive CSS, `react-i18next` | Responsive web/mobile web (NFR-6), English/Hindi (NFR-7), SEO and fast first paint for product pages (NFR-1), strong accessibility tooling for WCAG 2.1 AA (NFR-5) |
+| Backend | **Java 21 + Spring Boot** (decided in design review) | Mature transaction management, validation, security |
 | API style | REST over HTTPS, JSON, OpenAPI spec | Simple, well tooled |
 | Database | PostgreSQL | ACID transactions, row-level locking, full-text search, JSONB for specs |
 | Search | PostgreSQL full-text search (+ `pg_trgm`) | Enough for 100 users and p95 < 1 s. Move to OpenSearch only if catalogue/traffic grows |
-| Cache | Redis (optional at this scale) | Guest cart sessions, catalogue read cache, rate limiting |
+| Cache / session store | Redis, managed, with persistence (AOF) and a replica with automatic failover | **System of record for guest carts**, plus catalogue read cache and rate-limit counters. Because carts live here, Redis is an availability dependency for cart and checkout (see section 10) |
 | Object storage / CDN | S3-compatible bucket + CDN | Product images, fast page loads (NFR-1) |
-| Background jobs | In-process scheduler (e.g. Spring `@Scheduled` / Quartz) | Simulated status progression, stale reservation cleanup |
+| Background jobs | In-process scheduler (Spring `@Scheduled`) guarded by a **distributed lock (ShedLock on PostgreSQL)** | Simulated status progression. The lock stops two app instances from running the same job twice |
 | Hosting | Containers (Docker) on a managed platform (e.g. AWS ECS/Fargate or Kubernetes), managed PostgreSQL with Multi-AZ | 99.9% availability, backups (NFR-3, NFR-4) |
 | Observability | Structured logs, Prometheus/Grafana or cloud equivalent, health endpoints | Operability |
 | CI/CD | GitHub Actions or equivalent, with automated tests and container build | Repeatable delivery |
@@ -77,18 +77,18 @@ flowchart TB
 | **CDN / object storage** | Serves product images and static bundles | NFR-1 |
 | **Load balancer / gateway** | TLS termination (HTTPS only), routing, health checks, basic rate limiting | NFR-3, NFR-8 |
 | **API layer** | Request validation, authentication/guest-session resolution, error mapping, idempotency-key handling, OpenAPI contract | FR-3.6, NFR-8, NFR-9 |
-| **Identity & guest session** | Optional registration/login; issues signed guest session token; merges guest cart into user cart on login; guest order lookup (order ID + phone/email) with rate limiting | FR-2.3, FR-4.1, NFR-8 |
+| **Identity & guest session** | Optional registration/login; issues signed guest session token; merges guest cart into user cart on login; guest order lookup (order ID + phone/email) with rate limiting and a generic "not found" response so order IDs cannot be probed. Also authenticates internal callers (service token) for the status-event endpoint, which is never exposed publicly | FR-2.3, FR-4.1, NFR-8 |
 | **Catalogue & search** | Products, variants, categories, brands, sellers, ratings; keyword search and combined filters (category, price, brand, rating); sorting and pagination | FR-1.1 to FR-1.6 |
-| **Cart** | Add/update/remove lines; limit quantity to stock; compute subtotal, discounts, delivery estimate through a pricing service; persist per user or guest | FR-2.x |
+| **Cart** | Add/update/remove lines; limit quantity to stock; compute subtotal, discounts, delivery estimate through a pricing service. Registered carts persist in PostgreSQL; guest carts persist in Redis (AOF) with a 30-day TTL | FR-2.x |
 | **Pricing (inside Cart/Checkout)** | Discount and delivery-charge calculation behind an interface, so rules (still undefined) can be plugged in | FR-2.2 |
 | **Inventory** | Stock per variant; atomic decrement at order placement; restore on cancel/return; prevents overselling | FR-3.3, FR-3.4, FR-5.1, NFR-2 |
-| **Checkout & Order** | Address capture and PIN validation; creates order and lines in one transaction together with inventory deduction; idempotent placement; confirmation | FR-3.x |
+| **Checkout & Order** | Address capture and PIN validation; re-validates cart prices and stock at placement; splits the cart into one **sub-order per seller**; creates the order, sub-orders and lines in one transaction together with inventory deduction; idempotent placement; confirmation | FR-3.x |
 | **Payment adapter (mock)** | Same interface a real gateway would use (`authorize`, `capture`, `refund`); simulates UPI/card success, failure, pending; COD handled as pay-on-delivery | FR-3.2, FR-3.5, FR-5.4 |
-| **Order tracking** | Order state machine (Placed → Packed → Shipped → Out for Delivery → Delivered, plus Cancelled/Returned); stores timestamped history; rejects invalid transitions; internal endpoint to push status events | FR-4.x |
-| **Cancellation & returns** | Cancel when status is Placed/Packed; return request within category-specific window; refund via payment adapter; return window config per category | FR-5.x |
-| **Scheduler / simulator** | Advances simulated orders through statuses; expires pending payments | FR-4.4 |
+| **Order tracking** | Sub-order state machine (Placed → Packed → Shipped → Out for Delivery → Delivered, plus Cancelled and return states); stores timestamped history; rejects invalid transitions using optimistic locking (`version` column) so a cancel and a "Shipped" event cannot both win; internal authenticated endpoint to push status events | FR-4.x |
+| **Cancellation & returns** | Cancel a sub-order when status is Placed/Packed; return request per order line within the line's category window; refund via payment adapter; return window config per category | FR-5.x |
+| **Scheduler / simulator** | Advances simulated sub-orders through statuses (runs under a distributed lock) | FR-4.4 |
 | **PostgreSQL** | System of record for all domain data; transactions, constraints, backups | NFR-2, NFR-4 |
-| **Redis** | Guest session and cart cache, hot catalogue queries, rate-limit counters. System remains correct if Redis is lost (DB is source of truth) | NFR-1 |
+| **Redis** | Guest carts (source of truth for guests), hot catalogue queries, rate-limit counters. Catalogue cache and rate limits can be lost safely; **guest carts cannot**, so Redis runs with persistence and a failover replica. If Redis is down, browsing still works from PostgreSQL but guest cart and checkout are unavailable | NFR-1, NFR-3 |
 
 ## 5. Data Model (core entities)
 
@@ -99,28 +99,42 @@ erDiagram
     BRAND ||--o{ PRODUCT : makes
     SELLER ||--o{ PRODUCT : sells
     PRODUCT ||--o{ VARIANT : has
-    PRODUCT { int id string title text description jsonb specs numeric avg_rating }
+    PRODUCT ||--o{ PRODUCT_TRANSLATION : localised_by
+    PRODUCT { int id string title text description jsonb specs numeric avg_rating int rating_count }
+    PRODUCT_TRANSLATION { int product_id string locale string title text description }
     VARIANT ||--|| INVENTORY : tracks
-    VARIANT { int id string size string colour numeric price string sku }
+    VARIANT { int id string size string colour bigint price_paise string sku }
     INVENTORY { int variant_id int available int version }
     USER ||--o{ ORDER : places
+    USER ||--o| CART : owns
     CART ||--o{ CART_LINE : has
     CART_LINE }o--|| VARIANT : refers
-    ORDER ||--o{ ORDER_LINE : contains
+    ORDER ||--o{ SUB_ORDER : split_by_seller
+    ORDER ||--o{ PAYMENT : attempts
+    SUB_ORDER ||--o{ ORDER_LINE : contains
+    SUB_ORDER ||--o{ SUB_ORDER_STATUS_EVENT : history
     ORDER_LINE }o--|| VARIANT : refers
-    ORDER ||--o{ ORDER_STATUS_EVENT : history
-    ORDER ||--|| PAYMENT : paid_by
-    ORDER ||--o{ RETURN_REQUEST : may_have
-    ORDER { uuid id string status string guest_contact jsonb address string idempotency_key timestamp delivered_at }
-    PAYMENT { uuid id string method string state numeric amount }
-    RETURN_REQUEST { uuid id string reason string state numeric refund_amount }
+    ORDER_LINE ||--o{ RETURN_REQUEST : may_have
+    SELLER ||--o{ SUB_ORDER : fulfils
+    ORDER { uuid id string guest_contact jsonb address bigint total_paise string idempotency_key string request_hash }
+    SUB_ORDER { uuid id uuid order_id int seller_id string status int version timestamp delivered_at }
+    ORDER_LINE { uuid id int variant_id int qty bigint unit_price_paise bigint discount_paise int return_window_days }
+    PAYMENT { uuid id string method string state bigint amount_paise }
+    RETURN_REQUEST { uuid id int qty string reason string state bigint refund_paise }
 ```
 
 Notes:
-- `CATEGORY.return_window_days` is the per-category configurable return window (FR-5.2).
-- `ORDER.idempotency_key` has a unique constraint (FR-3.6).
+- `CATEGORY.return_window_days` is the per-category configurable return window (FR-5.2). It is **copied onto the order line at placement**, so later configuration changes do not alter the window for existing orders.
+- Money is stored as integer **paise** (`bigint`), never floating point. Currency is INR only.
+- `ORDER.idempotency_key` is unique per user or guest session, and `request_hash` stores a hash of the request. Reusing a key with a different payload returns an error instead of a stale order (FR-3.6).
 - `ORDER.address` is a snapshot, so later address edits do not change past orders.
 - Prices and discounts are copied onto order lines at placement.
+- **Status lives on `SUB_ORDER`.** The customer sees one order with one timeline per seller shipment.
+- A `PAYMENT` row exists per attempt, so a failed UPI attempt followed by a card retry is two rows.
+- **Returns are per order line** with a quantity, because one order can mix categories with different return windows.
+- `SUB_ORDER.version` is used for optimistic locking on every status change.
+- Ratings (`avg_rating`, `rating_count`) are **seeded or imported data**. Writing reviews is not in the requirements, so there is no review entity.
+- `PRODUCT_TRANSLATION` holds Hindi titles and descriptions, with English as the fallback when a translation is missing (NFR-7).
 
 ## 6. Key Data Flows
 
@@ -153,25 +167,36 @@ sequenceDiagram
     U->>A: POST /orders (cart, address, method, Idempotency-Key)
     A->>O: placeOrder
     O->>D: BEGIN
-    O->>D: check idempotency key (return existing order if found)
-    O->>I: deduct stock per line
+    O->>D: check idempotency key (return existing order if same request_hash)
+    O->>O: re-validate prices and stock against cart
+    alt prices changed
+        O->>D: ROLLBACK
+        O-->>U: 409 price changed, show new totals for confirmation
+    end
+    O->>I: deduct stock per line (ordered by variant id)
     I->>D: UPDATE inventory SET available = available - n<br/>WHERE variant_id=? AND available >= n
     alt any row not updated
         O->>D: ROLLBACK
         O-->>U: 409 insufficient stock, cart adjusted
     else all deducted
-        O->>P: authorize (UPI/Card) or mark COD pending
-        alt payment fails
+        O->>P: authorize (UPI/Card) or mark COD pending, 3 s timeout
+        alt payment fails or times out
             O->>D: ROLLBACK (stock restored)
             O-->>U: 402 payment failed, retry
         else success
-            O->>D: insert order, lines, payment, status=Placed
-            O->>D: COMMIT
-            O-->>U: 201 order id + confirmation
+            O->>D: insert order, sub-orders (one per seller), lines, payment, status=Placed
+            alt COMMIT fails
+                O->>P: void authorization
+                O-->>U: 500 retry with same Idempotency-Key
+            else COMMIT ok
+                O-->>U: 201 order id + confirmation
+            end
         end
     end
 ```
 The conditional `UPDATE ... WHERE available >= n` makes the deduction atomic without explicit locks, so two concurrent buyers cannot both take the last unit. Lines are processed in a fixed order (by variant id) to avoid deadlocks.
+
+**Constraint of the single-transaction design (decision D-4).** The payment call happens while the transaction holds row locks on the inventory rows. This is safe only because the payment adapter is a local mock that answers in milliseconds, and the call has a hard 3 s timeout. **Before a real gateway is integrated, this flow must be redesigned** to reserve stock with an expiry, take payment outside the transaction, then confirm (with a job to release expired reservations). Skipping that step would hold locks during network calls and make popular items a bottleneck.
 
 ### 6.3 Order status progression and tracking
 ```mermaid
@@ -196,21 +221,24 @@ sequenceDiagram
     participant I as Inventory
     participant P as Payment (mock)
     participant D as PostgreSQL
-    U->>R: cancel order / request return
-    R->>D: load order + category window
+    U->>R: cancel sub-order / request return for order line
+    R->>D: load sub-order, line and its stored return window
     alt cancel and status in (Placed, Packed)
+        R->>D: UPDATE sub_order SET status=Cancelled WHERE id=? AND version=? (optimistic lock)
         R->>I: restore stock
         R->>P: refund (if prepaid)
-        R->>D: status = Cancelled
-    else return and now <= delivered_at + window
-        R->>D: create return request, status = Return Requested
-        R->>P: refund on approval/receipt
+    else return and now <= delivered_at + line.return_window_days
+        R->>D: create return request (line, qty), status = Requested
+        R->>P: refund when the return is marked Received
     else not eligible
         R-->>U: 422 with reason and window
     end
 ```
+If the optimistic-lock update fails because the sub-order moved to Shipped first, the cancel is refused with "order already shipped".
 
-## 7. Order State Machine
+## 7. State Machines
+
+Sub-order status (one per seller shipment):
 
 ```mermaid
 stateDiagram-v2
@@ -221,12 +249,27 @@ stateDiagram-v2
     Packed --> Cancelled
     Shipped --> OutForDelivery
     OutForDelivery --> Delivered
-    Delivered --> ReturnRequested
-    ReturnRequested --> Returned
-    Returned --> [*]
+    OutForDelivery --> DeliveryFailed
+    DeliveryFailed --> OutForDelivery
+    DeliveryFailed --> Cancelled
     Delivered --> [*]
     Cancelled --> [*]
 ```
+
+Return request status (one per order line, separate from the sub-order status):
+
+```mermaid
+stateDiagram-v2
+    [*] --> Requested
+    Requested --> Approved
+    Requested --> Rejected
+    Approved --> Received
+    Received --> Refunded
+    Rejected --> [*]
+    Refunded --> [*]
+```
+
+The customer-facing order status is derived from its sub-orders (for example "Partially delivered"). Keeping returns in their own state machine means a delivered sub-order stays Delivered while one of its lines is being returned.
 
 ## 8. Non-Functional Approach
 
@@ -234,12 +277,12 @@ stateDiagram-v2
 |---|---|
 | NFR-1 Performance | Indexed Postgres queries and full-text index, Redis cache for hot queries, CDN for images, pagination; load test at 100 users with headroom (e.g. 3x) |
 | NFR-2 Integrity | Single-database ACID transactions, conditional stock update, unique idempotency key, `CHECK (available >= 0)` constraint as a last line of defence |
-| NFR-3 Availability | At least 2 stateless app instances across zones behind a load balancer, health checks, rolling deploys, Multi-AZ managed PostgreSQL with automatic failover |
-| NFR-4 Durability | Automated daily backups plus point-in-time recovery, tested restores, no business data only in Redis |
+| NFR-3 Availability | At least 2 stateless app instances across zones behind a load balancer, health checks, rolling deploys, Multi-AZ managed PostgreSQL and Redis with automatic failover. Database migrations must be backward compatible (expand, then contract) so rolling deploys cause no downtime. 99.9% allows about 43 minutes of downtime a month |
+| NFR-4 Durability | Automated daily backups plus point-in-time recovery, tested restores. Targets: **RPO <= 5 minutes, RTO <= 1 hour**. Only guest carts live solely in Redis (AOF persistence); losing them is an accepted business risk |
 | NFR-5 Accessibility | Semantic HTML, keyboard navigation, ARIA for the status timeline and filters, colour contrast checks, automated axe tests in CI plus manual audit |
 | NFR-6 Responsive | Mobile-first CSS, breakpoints for phone/tablet/desktop |
 | NFR-7 Localisation | i18n resource bundles (en, hi), `Intl.NumberFormat('en-IN')` for ₹, PIN code validation (6 digits), UTF-8 end to end |
-| NFR-8 Security (baseline) | HTTPS only, parameterised queries, input validation, signed httpOnly session cookies, CSRF protection, rate limiting on search and guest order lookup, no card data stored (mock payments) |
+| NFR-8 Security (baseline) | HTTPS only, parameterised queries, input validation, signed httpOnly session cookies, CSRF protection, rate limiting on search and guest order lookup, no card data stored (mock payments). Internal status-event endpoint requires a service credential and is not routable from the internet. Phone, email and address are personal data: encrypt the database at rest, keep them out of logs, and define a retention period (India's DPDP Act applies) |
 | NFR-9 Usability | Consistent error format (`code`, `message`, `field`), loading and empty states |
 
 ## 9. Deployment View
@@ -262,6 +305,10 @@ Environments: local (Docker Compose), test, production.
 |---|---|
 | Postgres search may not scale or rank as well as a search engine | Keep search behind a `SearchService` interface so OpenSearch can replace it |
 | Single database is a shared dependency | Multi-AZ failover, backups; acceptable at this scale |
+| Redis holds guest carts, so it is an availability dependency for cart and checkout (and a second stateful component to run for only 100 users) | Managed Redis with AOF and failover replica; browsing keeps working without it. Revisit moving guest carts to PostgreSQL if Redis operations become a burden |
+| Payment call inside the DB transaction holds inventory locks | Acceptable only for the mock adapter with a 3 s timeout. Redesign to reserve, pay, confirm before any real gateway (D-4) |
+| Order flow drifts from the stock count if a status event or cancel races | Optimistic locking on `SUB_ORDER.version`; stock restore happens in the same transaction as the cancel |
+| Hindi search quality: PostgreSQL has no Hindi stemming, and users type Hinglish | Use `simple` text-search config plus `pg_trgm` for Hindi fields; accept basic matching for MVP; OpenSearch if it proves inadequate |
 | Guest checkout enables abuse and order enumeration | Rate limiting, unguessable order IDs (UUID) plus phone/email verification on lookup |
 | Polling for status wastes requests | 30 s interval is acceptable at 100 users; upgrade to SSE if needed |
 | Mock payment hides real-gateway complexity (webhooks, pending states) | Adapter models pending/failed/refunded states so a real gateway can replace it |

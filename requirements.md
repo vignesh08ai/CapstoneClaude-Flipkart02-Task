@@ -43,16 +43,16 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 
 ### 2.4 Order Tracking & Lifecycle
 - **FR-4.1** Registered users can view their order history; guests can look up an order using order ID plus phone/email.
-- **FR-4.2** Each order shows a status timeline: Placed → Packed → Shipped → Out for Delivery → Delivered, with timestamps.
-- **FR-4.3** Status changes only move forward through the allowed transitions (plus Cancelled / Returned branches); invalid transitions are rejected.
+- **FR-4.2** At checkout the cart is split into one shipment (sub-order) per seller. Each shipment shows its own status timeline: Placed → Packed → Shipped → Out for Delivery → Delivered, with timestamps. The order shows an overall status derived from its shipments (e.g. "Partially delivered").
+- **FR-4.3** Shipment status changes only move forward through the allowed transitions (plus Cancelled and Delivery Failed branches); invalid transitions are rejected. A cancel and a status update arriving together cannot both succeed.
 - **FR-4.4** Status updates are applied through an internal API/simulated events and appear in the UI within 30 seconds (poll/refresh).
 
 ### 2.5 Cancellations & Returns
-- **FR-5.1** Users can cancel an order that has not yet shipped (Placed or Packed); inventory is restored on cancellation.
-- **FR-5.2** Users can request a return/refund for a delivered order within the return window configured for the product's category.
+- **FR-5.1** Users can cancel a shipment that has not yet shipped (Placed or Packed); inventory is restored on cancellation.
+- **FR-5.2** Users can request a return/refund per item (order line, with quantity) for a delivered shipment within the return window configured for the item's category. The window in force at order placement applies, even if configuration changes later.
 - **FR-5.3** Requests outside the window are refused with the reason and window shown.
 - **FR-5.4** Refunds (mocked) go to the original payment method; for COD the user provides refund details.
-- **FR-5.5** Return/cancel status is visible in the order timeline.
+- **FR-5.5** Return/cancel status is visible in the order timeline. A return request moves through Requested → Approved/Rejected → Received → Refunded, separately from the shipment status.
 
 ## 3. Non-Functional Requirements
 
