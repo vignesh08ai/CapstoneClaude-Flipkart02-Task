@@ -8,7 +8,7 @@ Customer-facing e-commerce platform: catalogue and search, cart and checkout, or
 |---|---|
 | `requirements.md` | Functional and non-functional requirements |
 | `architecture.md` | High-level design: components, data model, flows |
-| `design-review.md` | Design review findings and agreed decisions (D-1 to D-23) |
+| `design-review.md` | Design review findings and agreed decisions (D-1 to D-26) |
 | `code-review.md` | Code review before the first pull request: findings, fixes and evidence |
 | `impl-plan.md` | Dependency-ordered task list (T01 to T44) and progress |
 | `verification-report.md` | Result of the last full verification run: test and coverage numbers, document checks, and where each requirement stands |
@@ -89,7 +89,8 @@ npm run smoke           # after a build: starts the real app and checks redirect
 - Use `Link`, `usePathname` and `useRouter` from `@/i18n/navigation`, not from `next/*`, so links keep the language.
   Switching language keeps the current page and its query string.
 - Search results (`src/app/[locale]/search/`, task T13) are rendered on the server from `GET /api/v1/products`. Filters and sorting are a plain GET form; the address carries them: `q`, `category` (repeatable), `brand` (repeatable id), `minPrice` and `maxPrice` (whole rupees), `minRating` (1 to 4), `sort`, `page` (from 1). Unknown or invalid values are ignored. Each product title links to its page.
-- Product page (`src/app/[locale]/products/[id]/`, task T14) is rendered on the server from `GET /api/v1/products/{id}`: images, brand, seller, specifications, price with M.R.P. and % off, stock, and the return window ("Not returnable" for a 0-day window). Variants are plain links (`?variant=ID`), so choosing one works without JavaScript; an unknown variant shows the default. An id that is not a positive whole number, or that does not exist, gives the localised 404. **Add to cart is shown disabled** until the cart is built (T17). Images are the product's and do not change with the variant, because the API does not return per-variant images.
+- Product page (`src/app/[locale]/products/[id]/`, task T14) is rendered on the server from `GET /api/v1/products/{id}`: images, brand, seller, specifications, price with M.R.P. and % off, stock, and the return window ("Not returnable" for a 0-day window). Variants are plain links (`?variant=ID`), so choosing one works without JavaScript; an unknown variant shows the default. An id that is not a positive whole number, or that does not exist, gives the localised 404. **Add to cart** is a button that works in the browser (see the guest cart below); it is disabled, with the reason, for a sold-out variant. Images are the product's and do not change with the variant, because the API does not return per-variant images.
+- Cart page (`src/app/[locale]/cart/`, task T17 and the part of T19 that does not need pricing) is rendered in the browser, not on the server, because the cart belongs to the visitor's session: lines with catalogue unit price and quantity x price, quantity change, remove, stock-limit messages, empty, loading and error states. It needs JavaScript. There is **no total, delivery charge, discount or coupon**: pricing is on hold (T15, T15a). Client code is `src/lib/cart.ts` (`getCart`, `addToCart`, `setCartQuantity`, `removeCartItem`).
 - Money: `formatPaise(129900)` gives `₹1,299`, with Indian digit grouping (`src/lib/money.ts`).
 - API calls: `apiGet` and `apiSend` in `src/lib/api.ts`. The browser calls `/api/*` on its own origin and the proxy in
   `src/proxy.ts` forwards it to the backend, so there is no CORS and the session cookie works.
@@ -145,6 +146,26 @@ There are no accounts (decision D-17). A visitor gets a session when they first 
 - In the frontend use `sendWithSession(...)` from `src/lib/session.ts`. It starts the session on demand, sends the CSRF
   token, and retries once if the session has expired. It refuses to run during server rendering, because its cached token
   would be shared between visitors.
+
+## Guest cart (task T17)
+
+The cart belongs to the guest session (decision D-17) and is removed with it. Every call needs the session cookie (401
+`SESSION_REQUIRED` otherwise); calls that change data also need `X-CSRF-Token` (403 `CSRF_INVALID`). Add `?lang=hi` for Hindi titles.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/cart` | The cart: lines with catalogue unit price (paise), quantity, `linePricePaise` (quantity x price), `maxQuantity` and a `stockIssue` when stock has fallen. **No totals, discounts, delivery charge or coupons** (on hold) |
+| `POST /api/v1/cart/items` | Body `{"variantId": 5, "quantity": 2}`. Adds, or increases the quantity of the line if the variant is already there. Not idempotent |
+| `PATCH /api/v1/cart/items/{variantId}` | Body `{"quantity": 3}`. Sets the quantity (safe to repeat). 404 `CART_ITEM_NOT_FOUND` if the line is not in the cart |
+| `DELETE /api/v1/cart/items/{variantId}` | Removes the line. Succeeds if it was already gone. Returns the cart |
+| `DELETE /api/v1/cart` | Empties the cart (204) |
+
+- Refusals leave the cart unchanged (D-25): 409 `OUT_OF_STOCK` (FR-1.6), 409 `INSUFFICIENT_STOCK` ("Only N in stock"), 422 `QUANTITY_LIMIT_EXCEEDED`
+  (at most 10 of one variant) and 422 `CART_FULL` (at most 50 variants); unknown variant is 404 `VARIANT_NOT_FOUND`. The 10 and 50 are
+  guesses the owner should confirm (D-24).
+- Exact stock is never returned (as for products); `maxQuantity` is the smaller of stock and 10. The cart does not reserve stock.
+- A fractional quantity such as 1.5 is rejected with 400, not rounded.
+- The cart expires with the session: 30 days after the last visit, removed by the nightly session cleanup.
 
 ## Verification suite
 

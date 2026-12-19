@@ -2,40 +2,38 @@
 
 **Result: PASS.** 15 of 15 steps passed.
 
-Run on 2026-12-19 against commit `f0b92fd` with 23 uncommitted changes, on Windows_NT 10.0.26300, Node v26.15.0, openjdk version 21.0.13.1 2026-11-17 LTS.
+Run on 2026-12-19 against commit `4af8576` with 35 uncommitted changes, on Windows_NT 10.0.26300, Node v26.15.0, openjdk version 21.0.13.1 2026-11-17 LTS.
 To produce a new one: `cd verify`, `npm install`, then `node run-all.mjs --publish`.
 
 ## 1. Steps
 
 | Step | Result | Time |
 |---|---|---|
-| Backend: build, all unit and integration tests, coverage gate | pass | 72s |
-| Backend: known vulnerabilities in Maven dependencies (OSV) | pass | 8s |
+| Backend: build, all unit and integration tests, coverage gate | pass | 112s |
+| Backend: known vulnerabilities in Maven dependencies (OSV) | pass | 9s |
 | Frontend: lint, including accessibility rules | pass | 3s |
-| Frontend: type check | pass | 2s |
-| Frontend: all tests, accessibility checks, coverage gate | pass | 8s |
-| Frontend: production build | pass (retried 1x after a file lock) | 14s |
-| Frontend: end-to-end smoke test of the real build | pass | 2s |
+| Frontend: type check | pass | 3s |
+| Frontend: all tests, accessibility checks, coverage gate | pass | 6s |
+| Frontend: production build | pass | 4s |
+| Frontend: end-to-end smoke test of the real build | pass | 7s |
 | Frontend: known vulnerabilities in npm packages (high or worse fails) | pass | 2s |
 | Documents and code: no damaged text (encoding) | pass | 0s |
 | Documents: structure, references, consistency, traceability, facts | pass | 0s |
 | Documents: every diagram is valid | pass | 1s |
 | Documents: Markdown style | pass | 1s |
 | Documents: spelling | pass | 1s |
-| Document checks: self-test (damage a copy, confirm it is noticed) | pass | 8s |
-| Verification tooling: known vulnerabilities (moderate or worse fails) | pass | 2s |
-
-A step marked "retried" first failed only because Windows or OneDrive had a file locked, then passed unchanged. This project is stored in a OneDrive folder, which does that now and then; it says nothing about the code.
+| Document checks: self-test (damage a copy, confirm it is noticed) | pass | 9s |
+| Verification tooling: known vulnerabilities (moderate or worse fails) | pass | 3s |
 
 ## 2. Code
 
-**Backend:** 206 tests in 21 test classes, 0 failing, 0 skipped. Unit and integration tests together; the integration tests run on a real PostgreSQL.
-Coverage: 97.6% of lines (766 of 785) and 86.8% of branches (283 of 326). The build fails below 95% lines or 84% branches.
+**Backend:** 241 tests in 22 test classes, 0 failing, 0 skipped. Unit and integration tests together; the integration tests run on a real PostgreSQL.
+Coverage: 97.5% of lines (874 of 896) and 87.6% of branches (305 of 348). The build fails below 95% lines or 84% branches.
 
-**Frontend:** 227 tests, 0 failing, including automated accessibility checks in English and Hindi.
-Coverage: 99.55% of lines, 98.43% of branches, 100% of functions. The build fails below 97% lines or 92% branches.
+**Frontend:** 284 tests, 0 failing, including automated accessibility checks in English and Hindi.
+Coverage: 99.69% of lines, 98.55% of branches, 100% of functions. The build fails below 97% lines or 92% branches.
 
-**End-to-end smoke test** of the real production build: 72 checks passed, 0 failed (redirects, language, 404 pages, escaping of hostile search text, the /api proxy).
+**End-to-end smoke test** of the real production build: 86 checks passed, 0 failed (redirects, language, 404 pages, escaping of hostile search text, the /api proxy).
 
 **Dependencies:** 130 Maven libraries (82 shipped, 48 used only by tests) were checked against the OSV vulnerability database: none has a known vulnerability. The npm packages were checked with `npm audit`.
 
@@ -52,10 +50,10 @@ The verification tooling itself has 4 low-severity advisories (a math renderer i
 | Traceability | 3 of 3 |
 | Facts | 12 of 12 |
 
-- 159 files were checked for damaged text (Hindi, ₹ and arrows survive intact).
+- 171 files were checked for damaged text (Hindi, ₹ and arrows survive intact).
 - 9 diagrams were parsed with Mermaid's own grammar; 0 are invalid.
 - 10 documents were spell-checked.
-- The checks themselves were tested: 39 deliberate mistakes (a wrong return window, a missing task, a broken table, a made-up endpoint, a dependency cycle, garbled text and more) were put into a copy of the documents, and every one was noticed by the right check.
+- The checks themselves were tested: 41 deliberate mistakes (a wrong return window, a missing task, a broken table, a made-up endpoint, a dependency cycle, garbled text and more) were put into a copy of the documents, and every one was noticed by the right check.
 
 ## 4. Requirements: where each one stands
 
@@ -68,17 +66,17 @@ Every requirement in `requirements.md`, the tasks that build it, whether it is b
 | FR-1.3 | T09, T10, T13 | Built | ProductSearchIT.java, RequirementsAcceptanceIT.java |
 | FR-1.4 | T09, T11, T14 | Built | ProductDetailIT.java, RequirementsAcceptanceIT.java, product-detail.test.tsx |
 | FR-1.5 | T09, T11, T14 | Built | RequirementsAcceptanceIT.java, product-detail.test.tsx |
-| FR-1.6 | T09, T11, T14 | Built | ProductDetailIT.java, RequirementsAcceptanceIT.java, product-detail.test.tsx |
-| FR-2.1 | T17, T19 | Planned | none yet |
-| FR-2.2 | T15, T17, T19 | On hold | none yet |
-| FR-2.3 | T07, T17, T19 | Partly built | GuestSessionIT.java |
-| FR-2.4 | T17, T19 | Planned | none yet |
-| FR-2.5 | T15, T19 | On hold | none yet |
-| FR-2.6 | T15a, T19 | On hold | none yet |
-| FR-2.7 | T15a, T19 | On hold | none yet |
-| FR-2.8 | T15a, T19 | On hold | none yet |
-| FR-2.9 | T15, T19 | On hold | none yet |
-| FR-2.10 | T15, T19 | On hold | none yet |
+| FR-1.6 | T09, T11, T14 | Built | CartIT.java, ProductDetailIT.java, RequirementsAcceptanceIT.java, cart.test.tsx, product-detail.test.tsx |
+| FR-2.1 | T17, T19 | Partly built | CartIT.java, RequirementsAcceptanceIT.java, product-detail.test.tsx |
+| FR-2.2 | T15, T17, T19 | Partly built | none yet |
+| FR-2.3 | T07, T17, T19 | Partly built | CartIT.java, GuestSessionIT.java, RequirementsAcceptanceIT.java |
+| FR-2.4 | T17, T19 | Partly built | CartIT.java, RequirementsAcceptanceIT.java, cart.test.tsx |
+| FR-2.5 | T15, T19 | Partly built | none yet |
+| FR-2.6 | T15a, T19 | Partly built | none yet |
+| FR-2.7 | T15a, T19 | Partly built | none yet |
+| FR-2.8 | T15a, T19 | Partly built | none yet |
+| FR-2.9 | T15, T19 | Partly built | none yet |
+| FR-2.10 | T15, T19 | Partly built | none yet |
 | FR-3.1 | T20, T25 | Planned | none yet |
 | FR-3.2 | T20, T22, T25 | Planned | none yet |
 | FR-3.3 | T20, T21, T23 | Planned | none yet |
@@ -104,17 +102,17 @@ Every requirement in `requirements.md`, the tasks that build it, whether it is b
 | NFR-7 | T06, T39 | Partly built | RequirementsAcceptanceIT.java, components.test.tsx, messages.test.ts, money.test.ts, pages.test.tsx, properties.test.ts |
 | NFR-8 | T05, T27, T37 | Partly built | ApiDocsDisabledIT.java, SearchRobustnessIT.java |
 | NFR-8a | T07, T37 | Partly built | GuestSessionIT.java, SessionConcurrencyIT.java, SessionRateLimitIT.java |
-| NFR-8b | T37 | Planned | none yet |
+| NFR-8b | T37 | Planned | CartIT.java |
 | NFR-8c | T37 | Planned | none yet |
 | NFR-8d | T37 | Planned | none yet |
 | NFR-9 | T04 | Built | ApiConventionsIT.java, ErrorHandlingIT.java, RequirementsAcceptanceIT.java, SearchRobustnessIT.java |
 
-Summary of 45 requirements: 8 built, 22 planned, 7 on hold, 8 partly built.
+Summary of 45 requirements: 8 built, 17 partly built, 20 planned.
 "Tests that name it" lists tests whose name or comments cite the requirement.
 
 ### Built, but no test cites it
 
-NFR-6.
+FR-2.2, FR-2.5, FR-2.6, FR-2.7, FR-2.8, FR-2.9, FR-2.10, NFR-6.
 
 These are implemented (fully or in part) but no test names them. For some, the behaviour is tested without citing the number; for others, such as responsive layout (NFR-6), no automated test can check it at all, because the test browser has no layout. Treat this list as work to do, not as a pass.
 
@@ -122,23 +120,24 @@ These are implemented (fully or in part) but no test names them. For some, the b
 
 | Test class | Tests | Failed | Seconds |
 |---|---|---|---|
+| cart.CartIT | 34 | 0 | 32.0 |
 | session.GuestSessionIT | 32 | 0 | 0.5 |
-| catalogue.ProductSearchIT | 29 | 0 | 3.0 |
-| catalogue.CatalogueImportValidationIT | 27 | 0 | 1.4 |
-| RequirementsAcceptanceIT | 16 | 0 | 4.3 |
+| catalogue.ProductSearchIT | 29 | 0 | 4.8 |
+| catalogue.CatalogueImportValidationIT | 27 | 0 | 2.6 |
+| RequirementsAcceptanceIT | 17 | 0 | 15.7 |
 | session.SessionTokensTest | 13 | 0 | 0.1 |
 | common.ApiConventionsIT | 12 | 0 | 0.6 |
-| catalogue.ProductDetailIT | 10 | 0 | 1.2 |
-| catalogue.CatalogueImporterIT | 8 | 0 | 23.3 |
+| catalogue.ProductDetailIT | 10 | 0 | 1.5 |
+| catalogue.CatalogueImporterIT | 8 | 0 | 13.2 |
 | common.FixedWindowRateLimiterTest | 8 | 0 | 0.0 |
-| catalogue.importer.CatalogueSeedRunnerIT | 6 | 0 | 3.0 |
+| catalogue.importer.CatalogueSeedRunnerIT | 6 | 0 | 5.1 |
 | common.DiscountsTest | 6 | 0 | 0.0 |
-| catalogue.SeedSearchIT | 5 | 0 | 4.6 |
+| catalogue.SeedSearchIT | 5 | 0 | 3.2 |
 | common.ErrorHandlingIT | 5 | 0 | 0.1 |
 | common.RequestHasherTest | 5 | 0 | 0.0 |
-| session.SessionRateLimitIT | 5 | 0 | 1.2 |
+| session.SessionRateLimitIT | 5 | 0 | 1.0 |
 | session.SessionConcurrencyIT | 4 | 0 | 0.2 |
-| catalogue.SearchRobustnessIT | 3 | 0 | 14.2 |
+| catalogue.SearchRobustnessIT | 3 | 0 | 15.1 |
 | common.ApiDocsDisabledIT | 3 | 0 | 0.9 |
 | common.HealthIT | 3 | 0 | 0.0 |
 | common.MigrationIT | 3 | 0 | 0.0 |

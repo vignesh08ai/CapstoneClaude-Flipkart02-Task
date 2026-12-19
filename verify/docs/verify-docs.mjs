@@ -724,22 +724,39 @@ const pkg = JSON.parse(read("frontend/package.json"));
   const problems = [];
   const products = read("backend/src/main/java/com/storefront/catalogue/ProductController.java");
   const session = read("backend/src/main/java/com/storefront/session/SessionController.java");
+  const cart = read("backend/src/main/java/com/storefront/cart/CartController.java");
   const expected = [
-    ["GET /api/v1/products", /@RequestMapping\("\/api\/v1\/products"\)[\s\S]*@GetMapping\s*\n/],
-    ["GET /api/v1/products/{id}", /@GetMapping\("\/\{id\}"\)/],
-    ["GET /api/v1/session", /@RequestMapping\("\/api\/v1\/session"\)[\s\S]*@GetMapping\s*\n/],
-    ["POST /api/v1/session", /@PostMapping\s*\n/],
-    ["DELETE /api/v1/session", /@DeleteMapping\s*\n/],
+    ["GET /api/v1/products", products, /@RequestMapping\("\/api\/v1\/products"\)[\s\S]*@GetMapping\s*\n/],
+    ["GET /api/v1/products/{id}", products, /@GetMapping\("\/\{id\}"\)/],
+    ["GET /api/v1/session", session, /@RequestMapping\("\/api\/v1\/session"\)[\s\S]*@GetMapping\s*\n/],
+    ["POST /api/v1/session", session, /@PostMapping\s*\n/],
+    ["DELETE /api/v1/session", session, /@DeleteMapping\s*\n/],
+    ["GET /api/v1/cart", cart, /@RequestMapping\("\/api\/v1\/cart"\)[\s\S]*@GetMapping\s*\n/],
+    ["POST /api/v1/cart/items", cart, /@PostMapping\("\/items"\)/],
+    ["PATCH /api/v1/cart/items/{variantId}", cart, /@PatchMapping\("\/items\/\{variantId\}"\)/],
+    ["DELETE /api/v1/cart/items/{variantId}", cart, /@DeleteMapping\("\/items\/\{variantId\}"\)/],
+    ["DELETE /api/v1/cart", cart, /@DeleteMapping\s*\n/],
   ];
   const readme = read("README.md");
-  for (const [route, re] of expected) {
-    const src = route.includes("products") ? products : session;
+  for (const [route, src, re] of expected) {
     if (!re.test(src)) problems.push(`${route} is documented but not found in the controller`);
     const [method, p] = route.split(" ");
-    if (!readme.includes(`\`${method} ${p}`)) problems.push(`${route} exists in code but README does not document it`);
+    // The whole address must match: `DELETE /api/v1/cart/items/{id}` does not document `DELETE /api/v1/cart`.
+    const escaped = `${method} ${p}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!new RegExp(`\`${escaped}(?=[\`?\\s])`).test(readme)) problems.push(`${route} exists in code but README does not document it`);
   }
   const claimed = unique([...readme.matchAll(/`(?:GET|POST|DELETE|PUT|PATCH) (\/api\/[^`?\s]+)/g)].map((m) => m[1]));
-  for (const c of claimed) if (!products.includes(c.replace("/{id}", "")) && !session.includes(c)) problems.push(`README documents ${c}, which no controller serves`);
+  // A documented address is served when it is a controller's base path, or its base path plus a mapping written on a method.
+  const served = (c) => [products, session, cart].some((src) => {
+    const base = src.match(/@RequestMapping\("([^"]+)"\)/)?.[1];
+    if (!base) return false;
+    const rel = c.startsWith(base) ? c.slice(base.length) : undefined;
+    if (rel === undefined) return false;
+    const generic = rel.replace(/\/\d+/g, "/{id}");
+    const mappings = [...src.matchAll(/@(?:Get|Post|Put|Patch|Delete)Mapping\("([^"]*)"\)/g)].map((m) => m[1].replace(/\{[a-zA-Z]+\}/g, "{id}"));
+    return rel === "" || mappings.includes(rel.replace(/\{[a-zA-Z]+\}/g, "{id}")) || mappings.includes(generic);
+  });
+  for (const c of claimed) if (!served(c)) problems.push(`README documents ${c}, which no controller serves`);
   check(g, "Every endpoint in README exists in a controller, and every controller endpoint is documented", problems);
 }
 {

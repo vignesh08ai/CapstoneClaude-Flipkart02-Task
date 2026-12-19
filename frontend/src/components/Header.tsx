@@ -12,6 +12,9 @@ export default function Header() {
           {t("Metadata.siteName")}
         </Link>
         <SearchForm />
+        <Link href="/cart" className="cart-link">
+          {t("Common.cartLink")}
+        </Link>
         <LanguageSwitcher />
       </div>
     </header>

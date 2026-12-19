@@ -34,7 +34,7 @@ class SessionRateLimitIT {
 
 	@BeforeEach
 	void clean() {
-		jdbc.sql("TRUNCATE guest_session").update();
+		jdbc.sql("TRUNCATE guest_session CASCADE").update();
 	}
 
 	/** Pretends the request came from the given client address. Each test uses its own so tests do not share a allowance. */

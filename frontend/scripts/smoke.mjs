@@ -4,7 +4,7 @@
 //
 // It starts the built app on a free port, points it at a stub backend that records what it receives,
 // and checks the things unit tests cannot: the <html lang> attribute, redirects, localised 404 pages,
-// escaping of search text, the product page and its variants, response headers, and the /api proxy (including that the backend address
+// escaping of search text, the product page and its variants, the guest cart (page and API through the proxy), response headers, and the /api proxy (including that the backend address
 // is read when the server starts, not when it was built).
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -33,6 +33,7 @@ function freePort() {
 /** A stand-in backend that remembers every request it gets and answers by path. */
 function startStubBackend(port) {
   const seen = [];
+  let cartQuantity = 0;
   const server = http.createServer((req, res) => {
     const record = { method: req.method, url: req.url, headers: req.headers };
     seen.push(record);
@@ -86,6 +87,31 @@ function startStubBackend(port) {
         res.writeHead(404, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ code: "PRODUCT_NOT_FOUND", message: "Product not found" }));
       }
+    } else if (url.pathname.startsWith("/api/v1/cart")) {
+      // A stand-in cart: one line, limited to 3 in stock. Needs the session cookie, like the real one.
+      const send = (status, body) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
+      if (!(req.headers.cookie ?? "").includes("__Host-sid=stub-token")) return send(401, { code: "SESSION_REQUIRED", message: "A session is required." });
+      const view = () => ({ items: cartQuantity === 0 ? [] : [{ variantId: 11, productId: 1, title: "Kiraya Eco Kurta", sku: "A", size: "M", colour: "Blue", unitPricePaise: 129900, mrpPaise: 199900,
+        quantity: cartQuantity, linePricePaise: 129900 * cartQuantity, maxQuantity: 3 }], itemCount: cartQuantity, maxQuantityPerLine: 10 });
+      const state = req.method !== "GET" && req.headers["x-csrf-token"] !== "stub-csrf";
+      if (state) return send(403, { code: "CSRF_INVALID", message: "The X-CSRF-Token header is missing or does not match the session." });
+      if (req.method === "GET") return send(200, view());
+      let raw = "";
+      req.on("data", (c) => { raw += c; });
+      req.on("end", () => {
+        record.body = raw;
+        const body = raw ? JSON.parse(raw) : {};
+        if (req.method === "POST") {
+          if (cartQuantity + body.quantity > 3) return send(409, { code: "INSUFFICIENT_STOCK", message: "Only 3 in stock. The cart was not changed." });
+          cartQuantity += body.quantity;
+        } else if (req.method === "PATCH") {
+          if (body.quantity > 3) return send(409, { code: "INSUFFICIENT_STOCK", message: "Only 3 in stock. The cart was not changed." });
+          cartQuantity = body.quantity;
+        } else if (req.method === "DELETE") {
+          cartQuantity = 0;
+        }
+        send(200, view());
+      });
     } else if (req.method === "POST" && req.url === "/api/v1/session") {
       res.writeHead(201, {
         "Content-Type": "application/json",
@@ -233,7 +259,8 @@ async function main() {
     check("pictures go through the image optimiser", /<img[^>]+src="\/_next\/image\?url=https%3A%2F%2Fplacehold\.co/.test(r.text));
     check("each variant is an ordinary link carrying ?variant=, and the chosen one is marked",
       r.text.includes('href="/en/products/1?variant=12"') && r.text.includes('aria-current="true"'));
-    check("Add to cart is disabled (the cart is not built yet) and says so", /<button[^>]+disabled[^>]*>Add to cart/.test(r.text) && r.text.includes("not available yet"));
+    check("Add to cart is enabled for an in-stock variant", /<button(?![^>]*disabled)[^>]*class="add-to-cart"[^>]*>Add to cart/.test(r.text) && !r.text.includes("not available yet"));
+    check("the header links to the cart", r.text.includes('href="/en/cart"'));
     const detailCall = seen.find((s) => s.url.startsWith("/api/v1/products/1"));
     check("the backend was asked for this product in English", detailCall?.url === "/api/v1/products/1?lang=en", detailCall?.url);
 
@@ -290,6 +317,38 @@ async function main() {
 
     r = await page(base, "/api/v1/session", { method: "DELETE", headers: { "x-csrf-token": "t" } });
     check("DELETE is forwarded and a 204 stays empty", r.response.status === 204 && r.text === "");
+    console.log("\nThe guest cart through the proxy (stand-in backend)");
+    const jsonHeaders = { "content-type": "application/json", cookie: "__Host-sid=stub-token", "x-csrf-token": "stub-csrf" };
+    const cartCall = (method, path, body, headers = jsonHeaders) =>
+      page(base, `/api/v1/cart${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    r = await page(base, "/api/v1/cart");
+    check("a cart request without the session cookie is refused with SESSION_REQUIRED", r.response.status === 401 && JSON.parse(r.text).code === "SESSION_REQUIRED");
+    r = await cartCall("GET", "");
+    check("the cart starts empty", r.response.status === 200 && JSON.parse(r.text).items.length === 0);
+    check("cart responses stay no-store", (r.response.headers.get("cache-control") ?? "").includes("no-store"));
+    r = await cartCall("POST", "/items?lang=hi", { variantId: 11, quantity: 2 }, { ...jsonHeaders, "x-csrf-token": "wrong" });
+    check("a change with a wrong CSRF token is refused", r.response.status === 403 && JSON.parse(r.text).code === "CSRF_INVALID");
+    seen.length = 0;
+    r = await cartCall("POST", "/items?lang=hi", { variantId: 11, quantity: 2 });
+    const added = seen.find((s) => s.method === "POST" && s.url.startsWith("/api/v1/cart/items"));
+    check("adding forwards the path, cookie, CSRF header and JSON body", r.response.status === 200 && added?.url === "/api/v1/cart/items?lang=hi"
+      && added.headers.cookie === "__Host-sid=stub-token" && added.headers["x-csrf-token"] === "stub-csrf" && JSON.parse(added.body).quantity === 2, JSON.stringify(added));
+    check("the cart now has the line, with unit price and quantity x price in paise and no total",
+      JSON.parse(r.text).items[0].quantity === 2 && JSON.parse(r.text).items[0].linePricePaise === 259800 && !("total" in JSON.parse(r.text)));
+    r = await cartCall("POST", "/items", { variantId: 11, quantity: 2 });
+    check("going past the stock limit is refused with the reason and the cart unchanged", r.response.status === 409 && JSON.parse(r.text).code === "INSUFFICIENT_STOCK");
+    r = await cartCall("PATCH", "/items/11", { quantity: 3 });
+    check("changing the quantity works", r.response.status === 200 && JSON.parse(r.text).itemCount === 3);
+    r = await cartCall("DELETE", "/items/11");
+    check("removing the line empties the cart", r.response.status === 200 && JSON.parse(r.text).items.length === 0);
+
+    r = await page(base, "/en/cart");
+    check("the cart page renders with its heading", r.response.status === 200 && r.text.includes("<h1") && r.text.includes("Your cart"));
+    check("the cart page starts in the loading state (the cart is read in the browser, never on the server)", r.text.includes("Loading your cart"));
+    r = await page(base, "/hi/cart");
+    check('the Hindi cart page has <html lang="hi"> and Hindi text', /<html lang="hi"/.test(r.text) && r.text.includes("आपका कार्ट"));
+    check("the header links to the cart", r.text.includes('href="/hi/cart"'));
+
     r = await page(base, "/api/v1/broken");
     check("a backend error keeps its status and body", r.response.status === 400 && JSON.parse(r.text).code === "VALIDATION_FAILED");
     check("the backend is told which client asked (X-Forwarded-For)", Boolean(search?.headers["x-forwarded-for"]), JSON.stringify(search?.headers));
