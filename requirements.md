@@ -56,7 +56,7 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 ### 2.5 Cancellations & Returns
 - **FR-5.1** Users can cancel a shipment that has not yet shipped (Placed or Packed); inventory is restored on cancellation.
 - **FR-5.2** Users can request a return/refund per item (order line, with quantity) for a delivered shipment within the return window configured for the item's category. The window in force at order placement applies, even if configuration changes later.
-- **FR-5.3** Requests outside the window are refused with the reason and window shown.
+- **FR-5.3** Requests outside the window are refused with the reason and window shown. Items with a window of 0 days show "Not returnable" on the product page and in the order.
 - **FR-5.4** Refunds (mocked) go to the original payment method; for COD the user provides refund details.
 - **FR-5.5** Return/cancel status is visible in the order timeline. A return request moves through Requested → Approved/Rejected → Received → Refunded, separately from the shipment status.
 
@@ -87,6 +87,22 @@ Source: `FlipkartRequirement.docx` (User Story), refined through Q&A.
 
 ## 5. Assumptions and Open Items
 - Scale is **confirmed** as 100 concurrent users.
-- Security requirements were **expanded on the owner's request** (NFR-8 to NFR-8d). The retention period for personal data is still to be defined.
-- Default return windows per category need to be provided by the business (e.g. a configuration table).
-- Discount and delivery-charge rules are now defined (FR-2.5 to FR-2.10). Assumptions I made in the detail that you did not specify: coupon rounding is to the nearest paisa with the remainder given to the largest line; refunds for a cancelled or returned item include its share of the coupon discount; a refunded item does not retroactively add a delivery charge to its shipment. Confirm or correct these.
+- Security requirements were **expanded on the owner's request** (NFR-8 to NFR-8d). The retention period is set below.
+- **Return windows (decided, adopted recommended defaults).** Days counted from delivery. 0 means the item cannot be returned, only cancelled before shipping.
+
+  | Category | Return window |
+  |---|---|
+  | Fashion | 15 days |
+  | Electronics | 10 days |
+  | Mobiles | 7 days |
+  | Home & Furniture | 10 days |
+  | Books | 7 days |
+  | Beauty & Personal Care | 7 days |
+  | Grocery & Perishables | 0 (not returnable) |
+
+  These live in configuration data, so the business can change them without code changes (FR-5.2).
+- **Personal-data retention (decided, adopted recommended default).** Order and payment records are kept 7 years for tax and accounting. Name, phone, email and address on an order are anonymised 3 years after the order completes. Guest carts expire after 30 days. A user who asks for deletion has their account and addresses removed, subject to the legal retention above. **Legal or compliance review should confirm these periods before release.**
+- **Catalogue data (decided).** Generated seed data: about 500 products across the 7 categories above, at least 5 sellers, variants with size/colour, ratings and placeholder images. A CSV import path allows real data later.
+- **Hindi content (decided).** Interface text is translated by a person. Seed product text is machine-translated and sampled by a Hindi speaker before release; English is the fallback.
+- **Hosting (decided).** AWS, Mumbai region (ap-south-1), so data stays in India.
+- Discount and delivery-charge rules are now defined (FR-2.5 to FR-2.10). Assumptions I made in the detail that you did not specify: coupon rounding is to the nearest paisa with the remainder given to the largest line; refunds for a cancelled or returned item include its share of the coupon discount; a refunded item does not retroactively add a delivery charge to its shipment. Adopted as the recommended defaults.

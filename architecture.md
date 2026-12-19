@@ -24,7 +24,7 @@ Why, given the requirements:
 | Cache / session store | Redis, managed, with persistence (AOF) and a replica with automatic failover | **System of record for guest carts**, plus catalogue read cache and rate-limit counters. Because carts live here, Redis is an availability dependency for cart and checkout (see section 10) |
 | Object storage / CDN | S3-compatible bucket + CDN | Product images, fast page loads (NFR-1) |
 | Background jobs | In-process scheduler (Spring `@Scheduled`) guarded by a **distributed lock (ShedLock on PostgreSQL)** | Simulated status progression. The lock stops two app instances from running the same job twice |
-| Hosting | Containers (Docker) on a managed platform (e.g. AWS ECS/Fargate or Kubernetes), managed PostgreSQL with Multi-AZ | 99.9% availability, backups (NFR-3, NFR-4) |
+| Hosting | **AWS, Mumbai region (ap-south-1)**: containers on ECS Fargate, RDS PostgreSQL Multi-AZ, ElastiCache Redis with replica, S3 + CloudFront | 99.9% availability, backups (NFR-3, NFR-4) |
 | Observability | Structured logs, Prometheus/Grafana or cloud equivalent, health endpoints | Operability |
 | CI/CD | GitHub Actions or equivalent, with automated tests and container build | Repeatable delivery |
 

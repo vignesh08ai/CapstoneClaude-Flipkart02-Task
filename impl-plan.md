@@ -34,7 +34,7 @@ Derived from `architecture.md` (with decisions D-1 to D-8 from `design-review.md
 
 | ID | Task | Pri | Size | Depends on | Reqs |
 |---|---|---|---|---|---|
-| T09 | Catalogue schema: category, brand, seller, product, variant, inventory, `PRODUCT_TRANSLATION`; seed script with realistic data, ratings and images | P0 | M | T03 | FR-1.x |
+| T09 | Catalogue schema: category, brand, seller, product, variant, inventory, `PRODUCT_TRANSLATION`; seed script (about 500 products, 7 categories, 5+ sellers, ratings, placeholder images, machine-translated Hindi) and CSV import | P0 | L | T03 | FR-1.x |
 | T10 | Search and filter API: keyword, category, price, brand, rating, sort, pagination, empty state; full-text index with `pg_trgm` | P0 | L | T09, T04 | FR-1.1 to 1.3 |
 | T11 | Product detail API: images, price, stock, variants, specs, seller; variant-specific price and stock | P0 | M | T09, T04 | FR-1.4 to 1.6 |
 | T12 | Redis cache for hot catalogue queries (short TTL) | P2 | S | T10, T02 | NFR-1 |
@@ -153,11 +153,11 @@ Suggested milestones:
 | ID | Blocker | Blocks | What happens meanwhile |
 |---|---|---|---|
 | ~~B-1~~ | ~~Discount and delivery-charge rules~~ **Resolved:** defined in `requirements.md` FR-2.5 to 2.10. Three small rounding and refund assumptions still need your confirmation | none | T15 and T15a can start once their dependencies finish |
-| B-2 | **Return window per category is undefined** | T32 data, and T33 acceptance testing | Build the mechanism; load a placeholder table (for example 7 days everywhere). Replace with real values before release |
-| B-3 | **Retention period for personal data is undefined** | T37 retention job | Build the job with a configurable value; set it before release |
-| B-4 | **Hindi product text source** (who writes or supplies translations) | T39, and a complete NFR-7 | English fallback works; Hindi content is needed for a real test |
-| B-5 | **Cloud and hosting account** (AWS was assumed in `architecture.md`, never confirmed) | T35, T36, T42 | Local Docker Compose is enough for T01 to T34 |
-| B-6 | **Product images and catalogue data** (real or generated seed) | Realistic T09 seed, T13, T14, T40 | Use generated seed data |
+| ~~B-2~~ | **Resolved (D-10):** return window table in `requirements.md`; 0 days means not returnable | none | T32 loads the table |
+| ~~B-3~~ | **Resolved (D-11):** 7 years for order records, anonymise PII after 3 years. **Legal review still needed before release** | T37, release | T37 builds the job with these values |
+| ~~B-4~~ | **Resolved (D-14):** human-translated UI, machine-translated seed text. **Needs a Hindi speaker to translate the UI and sample the seed text** | T06 strings, T39 | English fallback until then |
+| ~~B-5~~ | **Decided (D-12):** AWS ap-south-1. **An AWS account with deploy access still has to be provided** | T35, T36, T42 | Local Docker Compose is enough for T01 to T34 |
+| ~~B-6~~ | **Resolved (D-13):** generated seed of about 500 products, 7 categories, 5+ sellers; T09 also builds a CSV import | none | none |
 | B-7 | **Decision to adopt a real payment gateway** (not made; payments are mocked) | T44 and any real-gateway integration | Nothing; the mock release does not need it |
 
 ### 4.3 Items that look parallel but are not

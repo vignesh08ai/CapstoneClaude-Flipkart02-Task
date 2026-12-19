@@ -43,6 +43,12 @@ Severity: **High** = would cause wrong behaviour or a rework of the design. **Me
 | D-6 | Optimistic locking on sub-order status changes | Prevents cancel/ship races | Reviewer |
 | D-7 | Money as integer paise | Avoids rounding errors | Reviewer |
 | D-8 | RPO <= 5 min, RTO <= 1 hour | Not given in requirements; sensible for 99.9% | Reviewer, accepted by owner |
+| D-9 | Discount and delivery rules as in FR-2.5 to 2.10, with the rounding and refund assumptions | Defined by owner; assumptions adopted | Owner |
+| D-10 | Return windows per category table (requirements.md, section 5) | Recommended defaults adopted on owner's request | Owner (delegated) |
+| D-11 | Personal-data retention: 7 years for order records, anonymise PII after 3 years | Recommended default; **legal review needed** | Owner (delegated) |
+| D-12 | AWS, ap-south-1 (Mumbai) | Data stays in India; fits the architecture | Owner (delegated) |
+| D-13 | Generated seed catalogue (about 500 products), CSV import for real data later | No real data supplied | Owner (delegated) |
+| D-14 | Hindi: human-translated UI, machine-translated seed text sampled by a Hindi speaker | Balances cost and quality | Owner (delegated) |
 
 ## 4. Open Items
 
