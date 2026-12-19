@@ -1,12 +1,17 @@
 package com.storefront.cart;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,6 +24,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.storefront.catalogue.Languages;
+import com.storefront.common.api.ApiException;
+import com.storefront.common.ratelimit.FixedWindowRateLimiter;
 import com.storefront.session.GuestSession;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,14 +47,19 @@ class CartController {
 	record SetQuantityRequest(@NotNull @Min(1) Integer quantity) {
 	}
 
-	private final CartService cart;
+	record ApplyCouponRequest(@NotBlank @Size(max = 40) String code) {
+	}
 
-	CartController(CartService cart) {
+	private final CartService cart;
+	private final FixedWindowRateLimiter couponApplyLimiter;
+
+	CartController(CartService cart, FixedWindowRateLimiter couponApplyLimiter) {
 		this.cart = cart;
+		this.couponApplyLimiter = couponApplyLimiter;
 	}
 
 	@GetMapping
-	@Operation(summary = "The guest's cart: lines with catalogue unit price, stock state and quantity limits. No totals (pricing is on hold)")
+	@Operation(summary = "The guest's cart with its priced breakdown in paise: lines (unit price, MRP, % off, line total), one shipment per seller (items value, coupon share, delivery charge, total), the coupon and the totals. Calculated again on every read")
 	ResponseEntity<CartResponse> get(GuestSession session,
 			@RequestParam(defaultValue = Languages.DEFAULT) @Pattern(regexp = Languages.PATTERN) String lang) {
 		return noStore(cart.get(session.id(), lang));
@@ -78,8 +90,33 @@ class CartController {
 		return noStore(cart.remove(session.id(), variantId, lang));
 	}
 
+	@PostMapping("/coupon")
+	@Operation(summary = "Apply a coupon code (one per cart; a new one replaces the old)",
+			description = "Case-insensitive. Rejected, cart unchanged, with 404 COUPON_NOT_FOUND, or 422 COUPON_NOT_YET_VALID, "
+					+ "COUPON_EXPIRED, COUPON_USAGE_LIMIT_REACHED, COUPON_MIN_ORDER_NOT_MET or CART_EMPTY. Limited per client address "
+					+ "(429 RATE_LIMITED with Retry-After). The coupon's usage count is only raised when an order is placed.")
+	ResponseEntity<CartResponse> applyCoupon(GuestSession session, HttpServletRequest http,
+			@Valid @RequestBody ApplyCouponRequest request,
+			@RequestParam(defaultValue = Languages.DEFAULT) @Pattern(regexp = Languages.PATTERN) String lang) {
+		FixedWindowRateLimiter.Decision decision = couponApplyLimiter.tryAcquire(http.getRemoteAddr());
+		if (!decision.allowed()) {
+			HttpHeaders headers = new HttpHeaders();
+			headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(decision.retryAfterSeconds()));
+			throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED",
+					"Too many coupon attempts from this address. Please wait and try again.", headers);
+		}
+		return noStore(cart.applyCoupon(session.id(), request.code(), lang));
+	}
+
+	@DeleteMapping("/coupon")
+	@Operation(summary = "Remove the coupon. Succeeds when there is none")
+	ResponseEntity<CartResponse> removeCoupon(GuestSession session,
+			@RequestParam(defaultValue = Languages.DEFAULT) @Pattern(regexp = Languages.PATTERN) String lang) {
+		return noStore(cart.removeCoupon(session.id(), lang));
+	}
+
 	@DeleteMapping
-	@Operation(summary = "Empty the cart")
+	@Operation(summary = "Empty the cart (this also removes the coupon)")
 	ResponseEntity<Void> clear(GuestSession session) {
 		cart.clear(session.id());
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();

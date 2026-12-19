@@ -1,5 +1,9 @@
 package com.storefront.cart;
 
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -7,11 +11,22 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.storefront.cart.CartResponse.CouponStatus;
+import com.storefront.cart.CartResponse.Line;
+import com.storefront.cart.CartResponse.Problem;
 import com.storefront.common.api.ApiException;
+import com.storefront.pricing.Coupon;
+import com.storefront.pricing.CouponProblem;
+import com.storefront.pricing.CouponRepository;
+import com.storefront.pricing.CouponRules;
+import com.storefront.pricing.Pricing;
 
 /**
  * The guest cart rules (FR-2.1, FR-2.3, FR-2.4, FR-1.6). Writes that would pass the stock or per-line
- * limit are rejected and the cart is left exactly as it was (decision D-25). Nothing here prices the cart.
+ * limit are rejected and the cart is left exactly as it was (decision D-25). Every answer carries the priced
+ * breakdown (T15, T15a), calculated again from the database each time: the coupon is checked afresh on every
+ * read and change, so a coupon that has stopped being valid is shown as such and never silently charged
+ * (decision D-31). The coupon's usage count is not touched here; that happens when an order is placed (T23).
  */
 @Service
 class CartService {
@@ -22,14 +37,81 @@ class CartService {
 	static final int MAX_LINES = 50;
 
 	private final CartRepository repository;
+	private final CouponRepository coupons;
+	private final Clock clock;
 
-	CartService(CartRepository repository) {
+	CartService(CartRepository repository, CouponRepository coupons, Clock clock) {
 		this.repository = repository;
+		this.coupons = coupons;
+		this.clock = clock;
 	}
 
 	@Transactional(readOnly = true)
 	CartResponse get(UUID sessionId, String lang) {
-		return CartResponse.of(repository.lines(sessionId, lang, MAX_QUANTITY_PER_LINE));
+		return priced(sessionId, repository.lines(sessionId, lang, MAX_QUANTITY_PER_LINE));
+	}
+
+	/**
+	 * Puts a coupon on the cart, replacing any other (one per cart, FR-2.7). Refused with the reason when the
+	 * code is unknown, not valid yet, expired, used up, or the items are below its minimum order value; the cart
+	 * is then unchanged. The usage count is not changed (decision D-32).
+	 */
+	@Transactional
+	CartResponse applyCoupon(UUID sessionId, String code, String lang) {
+		Coupon coupon = coupons.findByCode(code.trim())
+			.orElseThrow(() -> couponError(CouponProblem.NOT_FOUND));
+		List<CartRepository.Row> rows = repository.lines(sessionId, lang, MAX_QUANTITY_PER_LINE);
+		if (rows.isEmpty()) {
+			throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "CART_EMPTY", "Add an item to the cart before applying a coupon.");
+		}
+		CouponRules.check(coupon, itemsValue(rows), clock.instant()).ifPresent(problem -> {
+			throw couponError(problem);
+		});
+		if (!coupons.apply(sessionId, coupon.id())) {
+			throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "CART_EMPTY", "Add an item to the cart before applying a coupon.");
+		}
+		return get(sessionId, lang);
+	}
+
+	/** Takes the coupon off. Succeeds when there is none. */
+	@Transactional
+	CartResponse removeCoupon(UUID sessionId, String lang) {
+		coupons.remove(sessionId);
+		return get(sessionId, lang);
+	}
+
+	private CartResponse priced(UUID sessionId, List<CartRepository.Row> rows) {
+		long itemsValue = itemsValue(rows);
+		Optional<Coupon> applied = coupons.appliedTo(sessionId);
+		Optional<CouponProblem> problem = applied.flatMap(c -> CouponRules.check(c, itemsValue, clock.instant()));
+		Pricing.CouponTerms terms = applied.isPresent() && problem.isEmpty() ? applied.get().terms() : null;
+
+		Pricing.Result result = Pricing.price(rows.stream()
+			.map(r -> new Pricing.Line(r.variantId(), r.sellerId(), r.sellerName(), r.unitPricePaise(), r.mrpPaise(), r.quantity()))
+			.toList(), terms);
+
+		List<Line> lines = new ArrayList<>(rows.size());
+		for (int i = 0; i < rows.size(); i++) {
+			CartRepository.Row r = rows.get(i);
+			Pricing.PricedLine p = result.lines().get(i);
+			lines.add(new Line(r.variantId(), r.productId(), r.title(), r.sku(), r.size(), r.colour(), r.imageUrl(),
+					r.imageAlt(), r.unitPricePaise(), r.mrpPaise(), p.percentOff(), r.quantity(), p.linePricePaise(),
+					p.lineMrpPaise(), p.couponSharePaise(), r.sellerId(), r.maxQuantity(), r.stockIssue()));
+		}
+		CouponStatus status = applied
+			.map(c -> new CouponStatus(c.code(), problem.isEmpty(), result.totals().couponDiscountPaise(), c.minOrderPaise(),
+					problem.map(pr -> new Problem(pr.code(), pr.message())).orElse(null)))
+			.orElse(null);
+		int count = rows.stream().mapToInt(CartRepository.Row::quantity).sum();
+		return new CartResponse(lines, count, MAX_QUANTITY_PER_LINE, status, result.shipments(), result.totals());
+	}
+
+	private static long itemsValue(List<CartRepository.Row> rows) {
+		return rows.stream().mapToLong(r -> Math.multiplyExact(r.unitPricePaise(), (long) r.quantity())).sum();
+	}
+
+	private static ApiException couponError(CouponProblem problem) {
+		return new ApiException(problem.status(), problem.code(), problem.message());
 	}
 
 	@Transactional

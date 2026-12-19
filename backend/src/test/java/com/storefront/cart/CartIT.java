@@ -131,7 +131,7 @@ class CartIT extends StandardCatalogueTest {
 	}
 
 	@Test
-	void theCartShowsCatalogueUnitPriceAndQuantityTimesPriceButNoTotals() throws Exception {
+	void theCartShowsUnitPriceMrpPercentOffAndQuantityTimesPrice() throws Exception {
 		Shopper s = shopper();
 		add(s, variant("P1-M"), 3).andExpect(status().isOk())
 			.andExpect(jsonPath("$.items.length()").value(1))
@@ -146,11 +146,12 @@ class CartIT extends StandardCatalogueTest {
 			.andExpect(jsonPath("$.items[0].imageUrl").value("https://img.test/P1-M-1.png"))
 			.andExpect(jsonPath("$.items[0].stockIssue").doesNotExist())
 			.andExpect(jsonPath("$.itemCount").value(3))
-			// pricing rules are on hold: nothing that looks like a payable amount
-			.andExpect(jsonPath("$.total").doesNotExist())
-			.andExpect(jsonPath("$.subtotal").doesNotExist())
-			.andExpect(jsonPath("$.deliveryCharge").doesNotExist())
-			.andExpect(jsonPath("$.discount").doesNotExist());
+			// FR-2.5: MRP 999 against price 499 is 50% off; the whole breakdown is in PricingIT and CouponIT
+			.andExpect(jsonPath("$.items[0].percentOff").value(50))
+			.andExpect(jsonPath("$.items[0].lineMrpPaise").value(299700))
+			.andExpect(jsonPath("$.coupon").doesNotExist())
+			.andExpect(jsonPath("$.totals.itemsValuePaise").value(149700))
+			.andExpect(jsonPath("$.totals.grandTotalPaise").value(149700));
 	}
 
 	@Test

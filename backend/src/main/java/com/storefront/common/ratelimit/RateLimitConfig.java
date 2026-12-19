@@ -16,4 +16,10 @@ class RateLimitConfig {
 	FixedWindowRateLimiter sessionCreateLimiter(RateLimitProperties properties, Clock clock) {
 		return new FixedWindowRateLimiter(properties.sessionCreatePerMinute(), Duration.ofMinutes(1), clock);
 	}
+
+	/** Stops one client from guessing coupon codes by trying them in a loop (decision D-33). */
+	@Bean
+	FixedWindowRateLimiter couponApplyLimiter(RateLimitProperties properties, Clock clock) {
+		return new FixedWindowRateLimiter(properties.couponApplyPerMinute(), Duration.ofMinutes(1), clock);
+	}
 }

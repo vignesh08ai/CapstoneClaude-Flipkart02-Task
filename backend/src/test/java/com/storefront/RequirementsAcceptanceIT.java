@@ -30,7 +30,7 @@ import com.storefront.testsupport.IntegrationTest;
  * named after the requirement it checks (FR_1_4 is FR-1.4) and runs against ALL 504 products of the real
  * seed catalogue, so a data problem in any single product is found, not just in a hand-made example.
  *
- * Requirements for pricing totals, coupons, checkout, orders and returns are not implemented yet, so they have no test here;
+ * Requirements for checkout, orders and returns are not implemented yet, so they have no test here;
  * verify/reports/verification-report.md lists which requirements are covered by a task and what state it is in.
  */
 @IntegrationTest
@@ -280,6 +280,160 @@ class RequirementsAcceptanceIT {
 		return mvc.perform(MockMvcRequestBuilders.post("/api/v1/cart/items").cookie(cookie).header("X-CSRF-Token", csrf)
 			.contentType(MediaType.APPLICATION_JSON).content("{\"variantId\":" + variantId + ",\"quantity\":" + quantity + "}"))
 			.andReturn().getResponse().getStatus();
+	}
+
+	// ---- pricing and coupons (T15, T15a): FR-2.2 and FR-2.5 to FR-2.10 on every in-stock variant of the real seed ----
+
+	private record Browser(jakarta.servlet.http.Cookie cookie, String csrf, String address) {
+	}
+
+	private int nextBrowser = 0;
+
+	private Browser newBrowser() throws Exception {
+		int n = ++nextBrowser;
+		String address = "10.97." + (n / 250) + "." + (n % 250 + 1);
+		var started = mvc.perform(MockMvcRequestBuilders.post("/api/v1/session").with(request -> {
+			request.setRemoteAddr(address);
+			return request;
+		})).andReturn().getResponse();
+		String setCookie = started.getHeader("Set-Cookie");
+		return new Browser(new jakarta.servlet.http.Cookie("__Host-sid", setCookie.substring(setCookie.indexOf('=') + 1, setCookie.indexOf(';'))),
+				JsonPath.read(started.getContentAsString(), "$.csrfToken"), address);
+	}
+
+	private org.springframework.mock.web.MockHttpServletResponse call(Browser b, MockHttpServletRequestBuilder request) throws Exception {
+		return mvc.perform(request.cookie(b.cookie()).header("X-CSRF-Token", b.csrf()).with(r -> {
+			r.setRemoteAddr(b.address());
+			return r;
+		}).contentType(MediaType.APPLICATION_JSON)).andReturn().getResponse();
+	}
+
+	@Test
+	void FR_2_2_FR_2_5_FR_2_7_FR_2_8_FR_2_9_FR_2_10_everyVariantPricesCorrectlyAlone_inShipments_andWithEachCoupon() throws Exception {
+		jdbc.sql("DELETE FROM coupon").update();
+		jdbc.sql("""
+				INSERT INTO coupon (code, type, value, max_discount_paise, min_order_paise, valid_from, valid_to) VALUES
+				('SAVE10', 'PERCENT', 10, 15000, 0, now() - interval '1 day', now() + interval '1 day'),
+				('FLAT100', 'FLAT', 10000, NULL, 99900, now() - interval '1 day', now() + interval '1 day')
+				""").update();
+		record V(long id, long price, long mrp, long seller, int fits) {
+		}
+		List<V> variants = jdbc.sql("""
+				SELECT v.id, v.price_paise, v.mrp_paise, p.seller_id, LEAST(i.available, 10) AS fits
+				FROM variant v JOIN product p ON p.id = v.product_id JOIN inventory i ON i.variant_id = v.id
+				WHERE i.available > 0 ORDER BY v.id
+				""").query((rs, n) -> new V(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getInt(5))).list();
+		assertThat(variants.size()).as("the seed has many in-stock variants").isGreaterThan(1000);
+
+		int carts = 0;
+		int couponsChecked = 0;
+		int freeShipments = 0;
+		int paidShipments = 0;
+		for (int from = 0; from < variants.size(); from += 40) {
+			List<V> batch = variants.subList(from, Math.min(from + 40, variants.size()));
+			Browser b = newBrowser();
+			long items = 0;
+			java.util.Map<Long, Long> perSeller = new java.util.LinkedHashMap<>();
+			for (V v : batch) {
+				int qty = Math.min(v.fits(), 1 + (int) (v.id() % 3));
+				assertThat(call(b, MockMvcRequestBuilders.post("/api/v1/cart/items")
+					.content("{\"variantId\":" + v.id() + ",\"quantity\":" + qty + "}")).getStatus()).isEqualTo(200);
+				items += v.price() * qty;
+				perSeller.merge(v.seller(), v.price() * qty, Long::sum);
+			}
+			String json = call(b, get("/api/v1/cart")).getContentAsString();
+			carts++;
+
+			// FR-2.5: every line's percent off is the rounded difference between MRP and price, always applied
+			List<Map<String, Object>> lines = JsonPath.read(json, "$.items");
+			for (Map<String, Object> line : lines) {
+				long price = ((Number) line.get("unitPricePaise")).longValue();
+				long mrp = ((Number) line.get("mrpPaise")).longValue();
+				int expected = mrp <= price ? 0 : new java.math.BigDecimal(mrp - price).multiply(java.math.BigDecimal.valueOf(100))
+					.divide(java.math.BigDecimal.valueOf(mrp), 0, java.math.RoundingMode.HALF_UP).intValue();
+				assertThat(((Number) line.get("percentOff")).intValue()).as("variant %s", line.get("variantId")).isEqualTo(expected);
+				assertThat(((Number) line.get("linePricePaise")).longValue()).isEqualTo(price * ((Number) line.get("quantity")).longValue());
+			}
+			assertThat(((Number) JsonPath.read(json, "$.totals.itemsValuePaise")).longValue()).isEqualTo(items);
+
+			// FR-2.9: one shipment per seller, each charged by its own value
+			List<Map<String, Object>> shipments = JsonPath.read(json, "$.shipments");
+			assertThat(shipments).hasSize(perSeller.size());
+			for (Map<String, Object> s : shipments) {
+				long value = ((Number) s.get("itemsValuePaise")).longValue();
+				assertThat(value).isEqualTo(perSeller.get(((Number) s.get("sellerId")).longValue()));
+				long charge = ((Number) s.get("deliveryChargePaise")).longValue();
+				assertThat(charge).as("shipment worth %d", value).isEqualTo(value >= 50_000 ? 0 : 4_000);
+				if (charge == 0) {
+					freeShipments++;
+				}
+				else {
+					paidShipments++;
+				}
+			}
+
+			// FR-2.6 to FR-2.8, FR-2.7: each coupon, its discount from an independent calculation, shares adding up, never below zero
+			for (String code : new String[] { "SAVE10", "FLAT100" }) {
+				var response = call(b, MockMvcRequestBuilders.post("/api/v1/cart/coupon").content("{\"code\":\"" + code + "\"}"));
+				if (code.equals("FLAT100") && items < 99_900) {
+					assertThat(response.getStatus()).isEqualTo(422);
+					assertThat((String) JsonPath.read(response.getContentAsString(), "$.code")).isEqualTo("COUPON_MIN_ORDER_NOT_MET");
+					continue;
+				}
+				assertThat(response.getStatus()).as(code).isEqualTo(200);
+				couponsChecked++;
+				String priced = response.getContentAsString();
+				long expectedDiscount = code.equals("SAVE10")
+						? Math.min(new java.math.BigDecimal(items).multiply(java.math.BigDecimal.TEN).divide(java.math.BigDecimal.valueOf(100), 0, java.math.RoundingMode.HALF_UP).longValue(), 15_000)
+						: Math.min(10_000, items);
+				long discount = ((Number) JsonPath.read(priced, "$.totals.couponDiscountPaise")).longValue();
+				assertThat(discount).as(code).isEqualTo(expectedDiscount);
+				List<Number> lineShares = JsonPath.read(priced, "$.items[*].couponSharePaise");
+				assertThat(lineShares.stream().mapToLong(Number::longValue).sum()).as("%s: line shares add up exactly", code).isEqualTo(discount);
+				List<Number> shipmentShares = JsonPath.read(priced, "$.shipments[*].couponSharePaise");
+				assertThat(shipmentShares.stream().mapToLong(Number::longValue).sum()).as("%s: shipment shares add up exactly", code).isEqualTo(discount);
+				List<Map<String, Object>> pricedShipments = JsonPath.read(priced, "$.shipments");
+				long delivery = 0;
+				long sumTotals = 0;
+				for (Map<String, Object> s : pricedShipments) {
+					long after = ((Number) s.get("itemsValuePaise")).longValue() - ((Number) s.get("couponSharePaise")).longValue();
+					long charge = ((Number) s.get("deliveryChargePaise")).longValue();
+					assertThat(charge).as("%s: delivery uses the value after the coupon share (%d)", code, after).isEqualTo(after >= 50_000 ? 0 : 4_000);
+					delivery += charge;
+					sumTotals += ((Number) s.get("totalPaise")).longValue();
+				}
+				long grand = ((Number) JsonPath.read(priced, "$.totals.grandTotalPaise")).longValue();
+				assertThat(grand).isEqualTo(items - discount + delivery).isEqualTo(sumTotals).isGreaterThanOrEqualTo(0);
+			}
+			call(b, MockMvcRequestBuilders.delete("/api/v1/cart/coupon"));
+		}
+		assertThat(carts).isGreaterThan(20);
+		assertThat(couponsChecked).isGreaterThan(20);
+		assertThat(freeShipments).as("the seed prices include shipments over Rs 500").isPositive();
+		assertThat(paidShipments).as("and shipments under Rs 500").isPositive();
+		jdbc.sql("DELETE FROM coupon").update();
+	}
+
+	@Test
+	void FR_2_6_aCouponThatIsExpiredNotYetValidOrUsedUpIsRefusedWithItsOwnReasonOnTheRealSeed() throws Exception {
+		jdbc.sql("DELETE FROM coupon").update();
+		jdbc.sql("""
+				INSERT INTO coupon (code, type, value, min_order_paise, valid_from, valid_to, usage_limit, used_count) VALUES
+				('OLDDEAL', 'PERCENT', 20, 0, now() - interval '2 days', now() - interval '1 day', NULL, 0),
+				('SOON50', 'PERCENT', 50, 0, now() + interval '1 day', now() + interval '2 days', NULL, 0),
+				('USEDUP', 'FLAT', 5000, 0, now() - interval '1 day', now() + interval '1 day', 5, 5)
+				""").update();
+		Browser b = newBrowser();
+		long variantId = jdbc.sql("SELECT variant_id FROM inventory WHERE available > 0 ORDER BY variant_id LIMIT 1").query(Long.class).single();
+		assertThat(call(b, MockMvcRequestBuilders.post("/api/v1/cart/items").content("{\"variantId\":" + variantId + ",\"quantity\":1}")).getStatus())
+			.isEqualTo(200);
+		for (String[] expected : new String[][] { { "OLDDEAL", "COUPON_EXPIRED" }, { "SOON50", "COUPON_NOT_YET_VALID" },
+				{ "USEDUP", "COUPON_USAGE_LIMIT_REACHED" }, { "NOSUCH", "COUPON_NOT_FOUND" } }) {
+			var response = call(b, MockMvcRequestBuilders.post("/api/v1/cart/coupon").content("{\"code\":\"" + expected[0] + "\"}"));
+			assertThat((String) JsonPath.read(response.getContentAsString(), "$.code")).isEqualTo(expected[1]);
+		}
+		assertThat(jdbc.sql("SELECT sum(used_count) FROM coupon").query(Long.class).single()).as("D-32: nothing was used").isEqualTo(5);
+		jdbc.sql("DELETE FROM coupon").update();
 	}
 
 	// ---- return windows (D-10, FR-5.2, FR-5.3) as the product page shows them ----

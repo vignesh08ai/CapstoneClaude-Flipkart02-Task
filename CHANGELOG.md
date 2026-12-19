@@ -9,7 +9,7 @@ had a release yet, so everything sits under Unreleased.
 ### Added
 
 - Requirements (`requirements.md`), architecture (`architecture.md`), design
-  review with 29 recorded decisions (`design-review.md`) and a dependency-ordered
+  review with 35 recorded decisions (`design-review.md`) and a dependency-ordered
   implementation plan of 45 tasks (`impl-plan.md`).
 - Spring Boot 4.2.1 backend on Java 21 with Flyway migrations (baseline,
   catalogue, guest sessions), a single error body with correlation id,
@@ -24,7 +24,7 @@ had a release yet, so everything sits under Unreleased.
   minute per client.
 - Next.js 16 frontend with English and Hindi routes, an accessible page shell,
   search page, runtime `/api` proxy to the backend and an exact money formatter.
-- 249 backend tests and 324 frontend tests, with coverage gates (backend 95%
+- 318 backend tests and 355 frontend tests, with coverage gates (backend 95%
   lines and 84% branches; frontend 97% lines and 92% branches).
 - Verification suite in `verify/` (15 steps): tests, dependency vulnerability
   scan, document structure and consistency checks, diagram parsing, encoding
@@ -72,8 +72,35 @@ had a release yet, so everything sits under Unreleased.
   statically cached.
 - Browser tab titles for the cart page ("Your cart") and the product page (the product name,
   escaped), in English and Hindi (D-29).
+- Pricing (T15, FR-2.2, FR-2.5, FR-2.7 to FR-2.10): `GET /api/v1/cart` now returns a priced
+  breakdown in integer paise, calculated again on every read and change: each line's M.R.P.,
+  `percentOff` and quantity x price; one shipment per seller with its delivery charge (Rs 40,
+  free from exactly Rs 500 after discounts; Cash on Delivery adds no fee); and the totals (M.R.P.
+  total, items value, product discount, coupon discount, delivery, grand total). Totals never go
+  below zero. `Discounts.percentOf` and `Discounts.allocate` (nearest paisa, halves up; largest
+  remainder, so shares always add up exactly) are tested with 20,000-case property tests (D-30).
+- Coupons (T15a, FR-2.6 to FR-2.8): `POST /api/v1/cart/coupon` and `DELETE /api/v1/cart/coupon`,
+  one coupon per cart, percent (with cap) or flat, minimum order value, validity window and usage
+  limit (migration V6). Each refusal has its own code and plain reason (`COUPON_NOT_FOUND`,
+  `COUPON_EXPIRED`, `COUPON_NOT_YET_VALID`, `COUPON_MIN_ORDER_NOT_MET`,
+  `COUPON_USAGE_LIMIT_REACHED`, `CART_EMPTY`). A coupon that stops qualifying after the cart changes
+  is shown as not applied, with the reason, and is not charged (D-31). Applying never changes the
+  usage count; that is raised when an order is placed (T23, D-32). Applying is rate limited to 10 a
+  minute per client address (D-33). Five sample coupons (`SAVE10`, `FLAT100`, `OLDDEAL`, `SOON50`, `USEDUP`)
+  are added with the sample catalogue and listed in the README (D-34).
+- Cart page pricing (T19, FR-2.2, FR-2.5 to FR-2.10): lines grouped by seller shipment with % off and the
+  M.R.P. struck through (readable by screen readers), per-shipment delivery charge or "Free
+  delivery", a coupon box with plain reasons and live-region announcements, and price details; all
+  amounts are formatted with `formatPaise` (D-35). English and Hindi; Hindi pending review (D-14).
 
 ### Changed
+
+- The cart screen no longer says that delivery charges and coupons come later, and the cart response
+  has new fields (`percentOff`, `lineMrpPaise`, `couponSharePaise`, `sellerId` per line; `coupon`,
+  `shipments`, `totals`); the old fields are unchanged.
+- The document check "Every endpoint in README exists in a controller" now also expects the two coupon
+  endpoints (it listed the cart endpoints by hand); the self-test has one new situation (42).
+- `Discounts.percentOff` now uses integer arithmetic only (same results as before).
 
 - The cart line picture is now the line's own variant picture or a shared one; before, a
   variant with no picture of its own could show another variant's picture.
@@ -107,7 +134,7 @@ Found by code review and the verification suite before this first change set:
 - Session tokens are never stored, only their hash; the cookie is HttpOnly,
   Secure, SameSite=Lax and host-bound.
 - State-changing session calls need the CSRF header.
-- Rate limit on session creation; 429 responses carry `Retry-After`.
+- Rate limit on session creation and on coupon attempts (10 a minute per client address); 429 responses carry `Retry-After`.
 - Search input is escaped, parameterised, and fuzz-tested (700 requests).
 - No known vulnerabilities in the 130 Maven dependencies (OSV) or the frontend
   (`npm audit`).
@@ -119,6 +146,5 @@ Found by code review and the verification suite before this first change set:
 
 ### Not yet built
 
-- Pricing and coupons (T15, T15a) are on hold, which also holds cart pricing,
-  checkout and coupon tasks (T19, T23, T25). Cart, checkout, orders, returns
-  and tracking are not built. See "Known Limitations" in `PULL_REQUEST.md`.
+- Checkout, orders, payment, returns and tracking (T20 to T34 and their screens). The coupon usage count
+  is raised only when an order is placed (T23). See "Known Limitations" in `PULL_REQUEST.md`.

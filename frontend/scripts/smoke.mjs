@@ -34,6 +34,7 @@ function freePort() {
 function startStubBackend(port) {
   const seen = [];
   let cartQuantity = 0;
+  let couponApplied = false;
   const server = http.createServer((req, res) => {
     const record = { method: req.method, url: req.url, headers: req.headers };
     seen.push(record);
@@ -97,8 +98,21 @@ function startStubBackend(port) {
       // A stand-in cart: one line, limited to 3 in stock. Needs the session cookie, like the real one.
       const send = (status, body) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
       if (!(req.headers.cookie ?? "").includes("__Host-sid=stub-token")) return send(401, { code: "SESSION_REQUIRED", message: "A session is required." });
-      const view = () => ({ items: cartQuantity === 0 ? [] : [{ variantId: 11, productId: 1, title: "Kiraya Eco Kurta", sku: "A", size: "M", colour: "Blue", unitPricePaise: 129900, mrpPaise: 199900,
-        quantity: cartQuantity, linePricePaise: 129900 * cartQuantity, maxQuantity: 3 }], itemCount: cartQuantity, maxQuantityPerLine: 10 });
+      // Priced like the real one: price 1,299 each, MRP 1,999, one seller; delivery Rs 40 below Rs 500 (never here), SAVE10 = 10%.
+      const view = () => {
+        const items = 129900 * cartQuantity;
+        const mrp = 199900 * cartQuantity;
+        const discount = couponApplied ? Math.round(items / 10) : 0;
+        return {
+          items: cartQuantity === 0 ? [] : [{ variantId: 11, productId: 1, title: "Kiraya Eco Kurta", sku: "A", size: "M", colour: "Blue", unitPricePaise: 129900, mrpPaise: 199900, percentOff: 35,
+            quantity: cartQuantity, linePricePaise: items, lineMrpPaise: mrp, couponSharePaise: discount, sellerId: 5, maxQuantity: 3 }],
+          itemCount: cartQuantity, maxQuantityPerLine: 10,
+          ...(couponApplied && cartQuantity > 0 ? { coupon: { code: "SAVE10", applied: true, discountPaise: discount, minOrderPaise: 0 } } : {}),
+          shipments: cartQuantity === 0 ? [] : [{ sellerId: 5, sellerName: "Sunrise Wholesale", variantIds: [11], itemsValuePaise: items, couponSharePaise: discount, valueAfterDiscountsPaise: items - discount,
+            deliveryChargePaise: 0, freeDelivery: true, freeDeliveryRemainingPaise: 0, totalPaise: items - discount }],
+          totals: { mrpTotalPaise: mrp, itemsValuePaise: items, productDiscountPaise: mrp - items, couponDiscountPaise: discount, deliveryPaise: 0, grandTotalPaise: items - discount },
+        };
+      };
       const state = req.method !== "GET" && req.headers["x-csrf-token"] !== "stub-csrf";
       if (state) return send(403, { code: "CSRF_INVALID", message: "The X-CSRF-Token header is missing or does not match the session." });
       if (req.method === "GET") return send(200, view());
@@ -107,6 +121,13 @@ function startStubBackend(port) {
       req.on("end", () => {
         record.body = raw;
         const body = raw ? JSON.parse(raw) : {};
+        if (url.pathname === "/api/v1/cart/coupon") {
+          if (req.method === "DELETE") { couponApplied = false; return send(200, view()); }
+          if (String(body.code).toUpperCase() !== "SAVE10") return send(404, { code: "COUPON_NOT_FOUND", message: "This coupon code was not found." });
+          if (cartQuantity === 0) return send(422, { code: "CART_EMPTY", message: "Add an item to the cart before applying a coupon." });
+          couponApplied = true;
+          return send(200, view());
+        }
         if (req.method === "POST") {
           if (cartQuantity + body.quantity > 3) return send(409, { code: "INSUFFICIENT_STOCK", message: "Only 3 in stock. The cart was not changed." });
           cartQuantity += body.quantity;
@@ -115,6 +136,7 @@ function startStubBackend(port) {
           cartQuantity = body.quantity;
         } else if (req.method === "DELETE") {
           cartQuantity = 0;
+          couponApplied = false;
         }
         send(200, view());
       });
@@ -362,8 +384,21 @@ async function main() {
     const added = seen.find((s) => s.method === "POST" && s.url.startsWith("/api/v1/cart/items"));
     check("adding forwards the path, cookie, CSRF header and JSON body", r.response.status === 200 && added?.url === "/api/v1/cart/items?lang=hi"
       && added.headers.cookie === "__Host-sid=stub-token" && added.headers["x-csrf-token"] === "stub-csrf" && JSON.parse(added.body).quantity === 2, JSON.stringify(added));
-    check("the cart now has the line, with unit price and quantity x price in paise and no total",
-      JSON.parse(r.text).items[0].quantity === 2 && JSON.parse(r.text).items[0].linePricePaise === 259800 && !("total" in JSON.parse(r.text)));
+    check("the cart now has the line, with unit price, MRP, % off and quantity x price in paise, and the priced totals",
+      JSON.parse(r.text).items[0].quantity === 2 && JSON.parse(r.text).items[0].linePricePaise === 259800 && JSON.parse(r.text).items[0].percentOff === 35
+      && JSON.parse(r.text).totals.grandTotalPaise === 259800 && JSON.parse(r.text).shipments[0].freeDelivery === true);
+    r = await cartCall("POST", "/coupon?lang=en", { code: "nope" });
+    check("a wrong coupon code is refused with its own code and reason", r.response.status === 404 && JSON.parse(r.text).code === "COUPON_NOT_FOUND");
+    r = await cartCall("POST", "/coupon?lang=en", { code: "save10" }, { ...jsonHeaders, "x-csrf-token": "wrong" });
+    check("applying a coupon with a wrong CSRF token is refused", r.response.status === 403);
+    seen.length = 0;
+    r = await cartCall("POST", "/coupon?lang=en", { code: "save10" });
+    const coupon = seen.find((s) => s.method === "POST" && s.url.startsWith("/api/v1/cart/coupon"));
+    check("applying a coupon forwards the path, cookie, CSRF header and code, and returns the discounted totals",
+      r.response.status === 200 && coupon?.url === "/api/v1/cart/coupon?lang=en" && coupon.headers["x-csrf-token"] === "stub-csrf" && JSON.parse(coupon.body).code === "save10"
+      && JSON.parse(r.text).coupon.applied === true && JSON.parse(r.text).totals.couponDiscountPaise === 25980 && JSON.parse(r.text).totals.grandTotalPaise === 233820, r.text);
+    r = await cartCall("DELETE", "/coupon");
+    check("removing the coupon takes the discount off", r.response.status === 200 && !("coupon" in JSON.parse(r.text)) && JSON.parse(r.text).totals.couponDiscountPaise === 0);
     r = await cartCall("POST", "/items", { variantId: 11, quantity: 2 });
     check("going past the stock limit is refused with the reason and the cart unchanged", r.response.status === 409 && JSON.parse(r.text).code === "INSUFFICIENT_STOCK");
     r = await cartCall("PATCH", "/items/11", { quantity: 3 });

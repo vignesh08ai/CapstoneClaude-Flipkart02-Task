@@ -735,6 +735,8 @@ const pkg = JSON.parse(read("frontend/package.json"));
     ["POST /api/v1/cart/items", cart, /@PostMapping\("\/items"\)/],
     ["PATCH /api/v1/cart/items/{variantId}", cart, /@PatchMapping\("\/items\/\{variantId\}"\)/],
     ["DELETE /api/v1/cart/items/{variantId}", cart, /@DeleteMapping\("\/items\/\{variantId\}"\)/],
+    ["POST /api/v1/cart/coupon", cart, /@PostMapping\("\/coupon"\)/],
+    ["DELETE /api/v1/cart/coupon", cart, /@DeleteMapping\("\/coupon"\)/],
     ["DELETE /api/v1/cart", cart, /@DeleteMapping\s*\n/],
   ];
   const readme = read("README.md");
