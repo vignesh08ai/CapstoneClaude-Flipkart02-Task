@@ -126,6 +126,53 @@ describe("ProductDetailView", () => {
     expect(screen.getByText("Returnable within 1 day of delivery")).toBeInTheDocument();
   });
 
+  describe("pictures follow the chosen variant (FR-1.5)", () => {
+    const img = (name: string, variantId: number | null) => ({
+      url: `https://placehold.co/600x600/png?text=${name}`,
+      alt: `${name} picture`,
+      variantId,
+    });
+    const product = () =>
+      productDetail({
+        images: [img("Shared1", null), img("Shared2", null), img("Blue1", 11), img("Blue2", 11), img("Red1", 12)],
+      });
+    const shown = () => screen.getAllByRole("img").map((i) => i.getAttribute("alt"));
+
+    it("shows the chosen variant's own pictures and no one else's", () => {
+      const { unmount } = view({ product: product(), variantId: 12 });
+      expect(shown()).toEqual(["Red1 picture"]);
+      unmount();
+      view({ product: product(), variantId: 11 });
+      expect(shown()).toEqual(["Blue1 picture", "Blue2 picture"]);
+    });
+
+    it("shows the default variant's pictures when none is chosen", () => {
+      view({ product: product() });
+      expect(shown()).toEqual(["Blue1 picture", "Blue2 picture"]);
+    });
+
+    it("falls back to the shared pictures when the variant has none of its own", () => {
+      view({ product: product(), variantId: 13 });
+      expect(shown()).toEqual(["Shared1 picture", "Shared2 picture"]);
+    });
+
+    it("treats pictures from an API that does not send variantId as shared", () => {
+      view({ product: productDetail(), variantId: 12 });
+      expect(shown()).toEqual(["Front view", "Kiraya Eco Kurta"]);
+    });
+
+    it("shows the placeholder when the variant has none and nothing is shared", () => {
+      view({ product: productDetail({ images: [img("Blue1", 11)] }), variantId: 12 });
+      expect(screen.queryByRole("img")).not.toBeInTheDocument();
+      expect(screen.getByText("No image")).toBeInTheDocument();
+    });
+
+    it("has no accessibility violations for a variant's pictures, in Hindi too", async () => {
+      const { container } = view({ product: product(), variantId: 11 }, "hi");
+      expect(await axe(container)).toHaveNoViolations();
+    });
+  });
+
   it("shows a placeholder when the product has no usable picture", () => {
     view({ product: productDetail({ images: [{ url: "https://evil.example/a.png", alt: "x" }] }) });
     expect(screen.queryByRole("img")).not.toBeInTheDocument();

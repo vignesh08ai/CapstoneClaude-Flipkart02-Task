@@ -49,10 +49,38 @@ class CatalogueImporterIT {
 		assertThat(count("SELECT count(*) FROM variant")).isEqualTo(result.variants());
 		// every product has Hindi text, three images, specs, and at least one variant
 		assertThat(count("SELECT count(*) FROM product_translation WHERE locale = 'hi'")).isEqualTo(504);
-		assertThat(count("SELECT count(*) FROM product p WHERE (SELECT count(*) FROM product_image i WHERE i.product_id = p.id) <> 3")).isZero();
+		assertThat(count("SELECT count(*) FROM product p WHERE (SELECT count(*) FROM product_image i WHERE i.product_id = p.id AND i.variant_id IS NULL) <> 3")).isZero();
 		assertThat(count("SELECT count(*) FROM product WHERE jsonb_array_length(specs) = 0")).isZero();
 		assertThat(count("SELECT count(*) FROM product p WHERE NOT EXISTS (SELECT 1 FROM variant v WHERE v.product_id = p.id)")).isZero();
 		assertThat(count("SELECT count(*) FROM product_summary")).isEqualTo(504);
+	}
+
+	@Test
+	void seedVariantsThatDifferInColourHaveTheirOwnPictures() {
+		importer.importFrom("classpath:seed/");
+
+		// a product with several colours: every variant has its own pictures and the colours differ
+		assertThat(count("""
+				SELECT count(*) FROM product p
+				WHERE (SELECT count(DISTINCT colour) FROM variant v WHERE v.product_id = p.id) > 1
+				  AND EXISTS (SELECT 1 FROM variant v WHERE v.product_id = p.id
+				              AND NOT EXISTS (SELECT 1 FROM product_image i WHERE i.variant_id = v.id))
+				""")).isZero();
+		assertThat(count("""
+				SELECT count(*) FROM product p
+				WHERE (SELECT count(DISTINCT colour) FROM variant v WHERE v.product_id = p.id) > 1
+				  AND (SELECT count(DISTINCT i.url) FROM product_image i JOIN variant v ON v.id = i.variant_id
+				       WHERE v.product_id = p.id AND i.position = 0)
+				      <> (SELECT count(DISTINCT colour) FROM variant v WHERE v.product_id = p.id)
+				""")).isZero();
+		assertThat(count("SELECT count(*) FROM product_image WHERE variant_id IS NOT NULL")).isPositive();
+		// a product with one colour (or none) keeps showing the shared pictures for every variant
+		assertThat(count("""
+				SELECT count(*) FROM product_image i JOIN variant v ON v.id = i.variant_id
+				WHERE (SELECT count(DISTINCT colour) FROM variant w WHERE w.product_id = v.product_id) <= 1
+				""")).isZero();
+		// the search thumbnail is always a shared picture
+		assertThat(count("SELECT count(*) FROM product_summary s WHERE s.image_url IS NULL OR s.image_url NOT IN (SELECT url FROM product_image WHERE product_id = s.id AND variant_id IS NULL)")).isZero();
 	}
 
 	@Test

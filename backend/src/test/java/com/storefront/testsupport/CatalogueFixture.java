@@ -18,7 +18,7 @@ public class CatalogueFixture {
 	private final List<String> products = new ArrayList<>(List.of(row("ref", "category", "brand", "seller", "title",
 			"description", "specs_json", "rating", "rating_count", "images", "listed_days_ago")));
 	private final List<String> variants = new ArrayList<>(
-			List.of(row("product_ref", "sku", "size", "colour", "mrp_paise", "price_paise", "stock")));
+			List.of(row("product_ref", "sku", "size", "colour", "mrp_paise", "price_paise", "stock", "images")));
 	private final List<String> translations = new ArrayList<>(
 			List.of(row("product_ref", "locale", "title", "description")));
 
@@ -32,8 +32,14 @@ public class CatalogueFixture {
 
 	public CatalogueFixture variant(String ref, String sku, String size, String colour, long mrpPaise,
 			long pricePaise, int stock) {
+		return variant(ref, sku, size, colour, mrpPaise, pricePaise, stock, "");
+	}
+
+	/** {@code images} are URLs separated by {@code |}: pictures shown only for this variant (FR-1.5). */
+	public CatalogueFixture variant(String ref, String sku, String size, String colour, long mrpPaise,
+			long pricePaise, int stock, String images) {
 		variants.add(row(ref, sku, size, colour, String.valueOf(mrpPaise), String.valueOf(pricePaise),
-				String.valueOf(stock)));
+				String.valueOf(stock), images));
 		return this;
 	}
 
@@ -71,7 +77,7 @@ public class CatalogueFixture {
 		return new CatalogueFixture()
 			.product("P1", "fashion", "Urbanwave", "Metro Retail", "Urbanwave Classic T-Shirt",
 					"Soft everyday tee.", specs, "4.5", 100, 1)
-			.variant("P1", "P1-M", "M", "Black", 99900, 49900, 10)
+			.variant("P1", "P1-M", "M", "Black", 99900, 49900, 10, "https://img.test/P1-M-1.png|https://img.test/P1-M-2.png")
 			.variant("P1", "P1-L", "L", "Black", 99900, 54900, 3)
 			.translation("P1", "hi", "अर्बनवेव क्लासिक टी-शर्ट", "रोज़ाना पहनने के लिए नरम टी-शर्ट।")
 			.product("P2", "fashion", "Urbanwave", "BlueOak", "Urbanwave Premium Jeans", "Slim fit denim.", "[]",

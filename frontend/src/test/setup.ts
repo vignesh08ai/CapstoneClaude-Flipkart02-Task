@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, expect } from "vitest";
 import * as axeMatchers from "vitest-axe/matchers";
+import { resetCartCount } from "@/lib/cart";
 
 // Adds expect(...).toHaveNoViolations() for accessibility checks. Registered explicitly because the
 // package's own "extend-expect" entry point does not work with Vitest 5; types are in vitest-axe.d.ts.
@@ -15,4 +16,6 @@ if (typeof HTMLCanvasElement !== "undefined") {
 
 afterEach(() => {
   cleanup();
+  // The header's cart count is shared state; every test starts without one.
+  resetCartCount();
 });

@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
@@ -44,7 +45,9 @@ import com.storefront.catalogue.Languages;
  * <ul>
  * <li>{@code products.tsv}: required ref, category, brand, seller, title, description, rating,
  * rating_count; optional specs_json, images (URLs separated by {@code |}), listed_days_ago.</li>
- * <li>{@code variants.tsv}: required product_ref, sku, mrp_paise, price_paise, stock; optional size, colour.</li>
+ * <li>{@code variants.tsv}: required product_ref, sku, mrp_paise, price_paise, stock; optional size, colour,
+ * images (URLs separated by {@code |}, shown only when that variant is chosen; a variant without any shows
+ * the product's own images, FR-1.5).</li>
  * <li>{@code translations.tsv} (optional file): required product_ref, locale, title; optional description.</li>
  * </ul>
  */
@@ -74,7 +77,7 @@ public class CatalogueImporter {
 	}
 
 	private record VariantRow(int line, String productRef, String sku, String size, String colour, long mrpPaise,
-			long pricePaise, int stock) {
+			long pricePaise, int stock, List<String> images) {
 	}
 
 	private record TranslationRow(int line, String productRef, String locale, String title, String description) {
@@ -108,13 +111,15 @@ public class CatalogueImporter {
 		problems.throwIfAny();
 
 		Map<String, Long> productIds = new HashMap<>();
+		Map<String, String> productTitles = new HashMap<>();
+		products.forEach(p -> productTitles.put(p.ref(), p.title()));
 		Map<String, Long> brandIds = new HashMap<>();
 		Map<String, Long> sellerIds = new HashMap<>();
 		for (ProductRow row : products) {
 			productIds.put(row.ref(), guarded("products.tsv", row.line(), () -> save(row, brandIds, sellerIds)));
 		}
 		for (VariantRow row : variants) {
-			guarded("variants.tsv", row.line(), () -> save(row, productIds.get(row.productRef())));
+			guarded("variants.tsv", row.line(), () -> save(row, productIds.get(row.productRef()), productTitles.get(row.productRef())));
 		}
 		for (TranslationRow row : translations) {
 			guarded("translations.tsv", row.line(), () -> save(row, productIds.get(row.productRef())));
@@ -209,9 +214,10 @@ public class CatalogueImporter {
 			Integer stock = c.integer("stock", 0, Integer.MAX_VALUE, null);
 			String size = c.optionalText("size", 30);
 			String colour = c.optionalText("colour", 30);
+			List<String> images = images(c);
 
 			if (problems.count() == before) {
-				result.add(new VariantRow(raw.line(), productRef, sku, size, colour, mrp, price, stock));
+				result.add(new VariantRow(raw.line(), productRef, sku, size, colour, mrp, price, stock, images));
 			}
 		}
 		return result;
@@ -317,7 +323,7 @@ public class CatalogueImporter {
 		return id;
 	}
 
-	private void save(VariantRow r, long productId) {
+	private void save(VariantRow r, long productId, String productTitle) {
 		// product_id is deliberately not updated on conflict: a SKU never moves between products.
 		long variantId = jdbc.sql("""
 				INSERT INTO variant (product_id, sku, size, colour, mrp_paise, price_paise)
@@ -341,6 +347,20 @@ public class CatalogueImporter {
 			.param("id", variantId)
 			.param("stock", r.stock())
 			.update();
+
+		// Variant images are replaced as a set too; none means the product's own images are shown.
+		jdbc.sql("DELETE FROM product_image WHERE variant_id = :id").param("id", variantId).update();
+		String label = String.join(" ", Stream.of(r.colour(), r.size()).filter(x -> x != null && !x.isEmpty()).toList());
+		for (int i = 0; i < r.images().size(); i++) {
+			String alt = productTitle + (label.isEmpty() ? "" : " - " + label) + " - image " + (i + 1);
+			jdbc.sql("INSERT INTO product_image (product_id, variant_id, url, alt, position) VALUES (:pid, :vid, :url, :alt, :pos)")
+				.param("pid", productId)
+				.param("vid", variantId)
+				.param("url", r.images().get(i))
+				.param("alt", alt.length() <= 200 ? alt : alt.substring(0, 200))
+				.param("pos", i)
+				.update();
+		}
 	}
 
 	private void save(TranslationRow r, long productId) {

@@ -8,7 +8,8 @@
     "skipToContent": "मुख्य सामग्री पर जाएँ",
     "homeLink": "Storefront होम पेज",
     "languageNav": "भाषा चुनें",
-    "cartLink": "कार्ट"
+    "cartLink": "कार्ट",
+    "cartLinkWithCount": "कार्ट, {count, plural, one {# वस्तु} other {# वस्तुएँ}}"
   },
   "Search": {
     "label": "उत्पाद खोजें",

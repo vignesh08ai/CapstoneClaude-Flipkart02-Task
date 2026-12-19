@@ -76,7 +76,13 @@ function startStubBackend(port) {
           category: { slug: "fashion", name: hindi ? "फ़ैशन" : "Fashion" }, seller: { id: 5, name: "Sunrise Wholesale" },
           specs: [{ name: "Fabric", value: "Linen" }, { name: "Fit", value: "Relaxed" }],
           avgRating: 3.4, ratingCount: 111, returnWindowDays: id === 2 ? 0 : 15, returnable: id !== 2,
-          images: [{ url: "https://placehold.co/600x600/png?text=One", alt: "Front view" }, { url: "https://placehold.co/600x600/png?text=Two", alt: "" }],
+          // Shared pictures (variantId null) and two that belong to variant 11 only; variants 12 and 13 have none of their own.
+          images: [
+            { url: "https://placehold.co/600x600/png?text=One", alt: "Front view", variantId: null },
+            { url: "https://placehold.co/600x600/png?text=Two", alt: "", variantId: null },
+            { url: "https://placehold.co/600x600/png?text=BlueFront", alt: "Blue front", variantId: 11 },
+            { url: "https://placehold.co/600x600/png?text=BlueBack", alt: "Blue back", variantId: 11 },
+          ],
           variants: [
             { id: 11, sku: "A", size: "M", colour: "Blue", pricePaise: 129900, mrpPaise: 199900, discountPercent: 35, inStock: true, lowStock: false },
             { id: 12, sku: "B", size: "L", colour: "Red", pricePaise: 149950, mrpPaise: 149950, discountPercent: 0, inStock: true, lowStock: true },
@@ -112,6 +118,11 @@ function startStubBackend(port) {
         }
         send(200, view());
       });
+    } else if (req.method === "GET" && req.url === "/api/v1/session") {
+      // Asking never creates a session: active only when the browser sent the cookie.
+      const active = (req.headers.cookie ?? "").includes("__Host-sid=stub-token");
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(active ? { active, csrfToken: "stub-csrf" } : { active }));
     } else if (req.method === "POST" && req.url === "/api/v1/session") {
       res.writeHead(201, {
         "Content-Type": "application/json",
@@ -259,11 +270,20 @@ async function main() {
     check("pictures go through the image optimiser", /<img[^>]+src="\/_next\/image\?url=https%3A%2F%2Fplacehold\.co/.test(r.text));
     check("each variant is an ordinary link carrying ?variant=, and the chosen one is marked",
       r.text.includes('href="/en/products/1?variant=12"') && r.text.includes('aria-current="true"'));
+    check("the header has no cart count in the page HTML, which is shared by every visitor", !r.text.includes("cart-count") && !r.text.includes('aria-label="Cart,'));
     check("Add to cart is enabled for an in-stock variant", /<button(?![^>]*disabled)[^>]*class="add-to-cart"[^>]*>Add to cart/.test(r.text) && !r.text.includes("not available yet"));
     check("the header links to the cart", r.text.includes('href="/en/cart"'));
     const detailCall = seen.find((s) => s.url.startsWith("/api/v1/products/1"));
     check("the backend was asked for this product in English", detailCall?.url === "/api/v1/products/1?lang=en", detailCall?.url);
 
+    check("the default variant shows its own pictures, not the shared ones or another variant's",
+      r.text.includes("text%3DBlueFront") && r.text.includes("text%3DBlueBack") && !r.text.includes("text%3DOne") && !r.text.includes("text%3DTwo"));
+    check("the tab title is the product name, then the site name", r.text.includes("<title>Kiraya Eco Kurta | Storefront</title>"));
+    r = await page(base, "/en/products/1?variant=12");
+    check("a variant with no pictures of its own falls back to the shared pictures",
+      r.text.includes("text%3DOne") && !r.text.includes("text%3DBlueFront"));
+    r = await page(base, "/hi/products/1");
+    check("the Hindi product page is titled in Hindi", r.text.includes("<title>कीराया इको कुर्ता | Storefront</title>"));
     r = await page(base, "/en/products/1?variant=13");
     check("choosing another variant (in the address) changes price and stock", r.text.includes("₹1,599") && r.text.includes("20% off") && !r.text.includes("35% off"));
     check("a sold-out variant is marked and cannot be added to the cart", r.text.includes("Out of stock") && r.text.includes("it cannot be added to the cart") && /<button[^>]+disabled/.test(r.text));
@@ -272,6 +292,7 @@ async function main() {
     r = await page(base, "/en/products/1?variant=nonsense");
     check("an unknown variant in the address shows the default one instead of failing", r.response.status === 200 && r.text.includes("₹1,299"));
     r = await page(base, "/en/products/2");
+    check("markup in the product name is escaped in the tab title too", r.text.includes("<title>Tricky &lt;b&gt;bold&lt;/b&gt; &amp; co | Storefront</title>") && !r.text.includes("<title>Tricky <b>"));
     check("markup in product text is shown as text, not as HTML",
       r.text.includes("Tricky &lt;b&gt;bold&lt;/b&gt; &amp; co") && !r.text.includes("Tricky <b>bold</b>") && !r.text.includes("<script>alert(1)</script>"));
     check("a product with a 0-day return window says Not returnable", r.text.includes("Not returnable"));
@@ -315,6 +336,14 @@ async function main() {
       /__Host-sid=stub-token/.test(setCookie) && /HttpOnly/i.test(setCookie) && /Secure/i.test(setCookie) && /SameSite=Lax/i.test(setCookie), setCookie);
     check("no-store is kept on session responses", (r.response.headers.get("cache-control") ?? "").includes("no-store"));
 
+    // The header's count: asking whether a session exists must be a read that creates nothing (decision D-27).
+    const writesBefore = seen.filter((s) => s.method !== "GET").length;
+    r = await page(base, "/api/v1/session");
+    check("asking for the session without a cookie says there is none", r.response.status === 200 && JSON.parse(r.text).active === false);
+    check("asking creates nothing and sets no cookie", seen.filter((s) => s.method !== "GET").length === writesBefore && !r.response.headers.get("set-cookie"));
+    r = await page(base, "/api/v1/session", { headers: { cookie: "__Host-sid=stub-token" } });
+    check("with the session cookie the answer says the session is active", r.response.status === 200 && JSON.parse(r.text).active === true);
+
     r = await page(base, "/api/v1/session", { method: "DELETE", headers: { "x-csrf-token": "t" } });
     check("DELETE is forwarded and a 204 stays empty", r.response.status === 204 && r.text === "");
     console.log("\nThe guest cart through the proxy (stand-in backend)");
@@ -344,9 +373,11 @@ async function main() {
 
     r = await page(base, "/en/cart");
     check("the cart page renders with its heading", r.response.status === 200 && r.text.includes("<h1") && r.text.includes("Your cart"));
+    check("the cart page is titled in the tab", r.text.includes("<title>Your cart | Storefront</title>"));
     check("the cart page starts in the loading state (the cart is read in the browser, never on the server)", r.text.includes("Loading your cart"));
     r = await page(base, "/hi/cart");
     check('the Hindi cart page has <html lang="hi"> and Hindi text', /<html lang="hi"/.test(r.text) && r.text.includes("आपका कार्ट"));
+    check("the Hindi cart page is titled in Hindi", r.text.includes("<title>आपका कार्ट | Storefront</title>"));
     check("the header links to the cart", r.text.includes('href="/hi/cart"'));
 
     r = await page(base, "/api/v1/broken");

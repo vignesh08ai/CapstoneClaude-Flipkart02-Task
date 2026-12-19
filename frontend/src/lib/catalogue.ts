@@ -146,6 +146,13 @@ export interface ProductVariant {
   lowStock: boolean;
 }
 
+export interface ProductImage {
+  url: string;
+  alt: string | null;
+  /** The one variant this picture belongs to; null (or absent) means it is shared by every variant (FR-1.5). */
+  variantId?: number | null;
+}
+
 export interface ProductDetail {
   id: number;
   title: string;
@@ -159,7 +166,7 @@ export interface ProductDetail {
   /** 0 means the product cannot be returned (FR-5.3). */
   returnWindowDays: number;
   returnable: boolean;
-  images: { url: string; alt: string | null }[];
+  images: ProductImage[];
   variants: ProductVariant[];
 }
 
@@ -179,6 +186,15 @@ export function parseId(raw: string | string[] | undefined): number | undefined 
  */
 export function pickVariant(variants: ProductVariant[], requestedId?: number): ProductVariant | undefined {
   return variants.find((v) => v.id === requestedId) ?? variants.find((v) => v.inStock) ?? variants[0];
+}
+
+/**
+ * The pictures to show for a variant (FR-1.5): its own if it has any, otherwise the ones shared by all
+ * variants. Another variant's pictures are never shown.
+ */
+export function imagesForVariant(images: ProductImage[], variantId?: number): ProductImage[] {
+  const own = variantId === undefined ? [] : images.filter((i) => i.variantId === variantId);
+  return own.length > 0 ? own : images.filter((i) => i.variantId == null);
 }
 
 /** Fetches one product. A 404 is thrown as an ApiError with status 404 for the page to turn into "not found". */

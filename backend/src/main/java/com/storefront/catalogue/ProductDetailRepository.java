@@ -63,9 +63,9 @@ class ProductDetailRepository {
 	}
 
 	private List<Image> images(long productId) {
-		return jdbc.sql("SELECT url, alt FROM product_image WHERE product_id = :id ORDER BY position, id")
+		return jdbc.sql("SELECT url, alt, variant_id FROM product_image WHERE product_id = :id ORDER BY position, id")
 			.param("id", productId)
-			.query((rs, i) -> new Image(rs.getString("url"), rs.getString("alt")))
+			.query((rs, i) -> new Image(rs.getString("url"), rs.getString("alt"), (Long) rs.getObject("variant_id")))
 			.list();
 	}
 

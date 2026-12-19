@@ -1,5 +1,5 @@
 import { ApiError, apiGet } from "./api";
-import { resetSessionCache, sendWithSession } from "./session";
+import { getSession, resetSessionCache, sendWithSession } from "./session";
 import type { AppLocale } from "@/i18n/routing";
 
 /**
@@ -44,8 +44,69 @@ const EMPTY_CART: Cart = { items: [], itemCount: 0, maxQuantityPerLine: 10 };
 
 const path = (suffix: string, locale: AppLocale) => `/api/v1/cart${suffix}?lang=${locale}`;
 
+// ---- the item count shown in the header (decision D-27) ----
+//
+// A tiny store shared by the header and the cart screens. The count is the sum of quantities (Cart.itemCount).
+// `undefined` means "not known": before the first answer, or when the cart cannot be read. The header shows
+// nothing then, so a failing cart never breaks the header.
+
+let cartCount: number | undefined;
+let countVersion = 0;
+const countListeners = new Set<() => void>();
+
+function setCartCount(count: number | undefined): void {
+  if (count === cartCount) return;
+  cartCount = count;
+  countListeners.forEach((listener) => listener());
+}
+
+/** Every successful answer from the cart is the newest truth; a slower, older header refresh must not overwrite it. */
+function publish(cart: Cart): Cart {
+  countVersion++;
+  setCartCount(cart.itemCount);
+  return cart;
+}
+
+/** For useSyncExternalStore. */
+export function subscribeToCartCount(listener: () => void): () => void {
+  countListeners.add(listener);
+  return () => {
+    countListeners.delete(listener);
+  };
+}
+
+export function getCartCount(): number | undefined {
+  return cartCount;
+}
+
+/** Forgets the count (tests, and a session that ended). */
+export function resetCartCount(): void {
+  countVersion++;
+  setCartCount(undefined);
+}
+
+/**
+ * Reads the count for the header. Asks first whether a session exists (GET /api/v1/session, which never
+ * creates one), so a visitor who has never added anything costs no cart request, creates no session
+ * and sees no count. Any failure leaves the count as it was (hidden if never known).
+ */
+export async function refreshCartCount(locale: AppLocale, options: { signal?: AbortSignal } = {}): Promise<void> {
+  const started = countVersion;
+  try {
+    const session = await getSession(options);
+    const itemCount = session.active ? (await fetchCart(locale, options)).itemCount : 0;
+    if (countVersion === started) setCartCount(itemCount);
+  } catch {
+    // hide or keep the count; the header must keep working
+  }
+}
+
 /** The cart, or an empty one when there is no session yet (nothing is created by looking). */
 export async function getCart(locale: AppLocale, options: { signal?: AbortSignal } = {}): Promise<Cart> {
+  return publish(await fetchCart(locale, options));
+}
+
+async function fetchCart(locale: AppLocale, options: { signal?: AbortSignal }): Promise<Cart> {
   try {
     return await apiGet<Cart>("/api/v1/cart", { lang: locale }, { ...options, cache: "no-store" });
   } catch (error) {
@@ -59,16 +120,16 @@ export async function getCart(locale: AppLocale, options: { signal?: AbortSignal
 
 /** Adds one or more of a variant; adding the same variant again increases its quantity. Rejected, with the cart unchanged, beyond stock or the per-line limit. */
 export function addToCart(variantId: number, quantity: number, locale: AppLocale): Promise<Cart> {
-  return sendWithSession<Cart>("POST", path("/items", locale), { variantId, quantity });
+  return sendWithSession<Cart>("POST", path("/items", locale), { variantId, quantity }).then(publish);
 }
 
 /** Sets the line to exactly this quantity. Safe to repeat. */
 export function setCartQuantity(variantId: number, quantity: number, locale: AppLocale): Promise<Cart> {
-  return sendWithSession<Cart>("PATCH", path(`/items/${variantId}`, locale), { quantity });
+  return sendWithSession<Cart>("PATCH", path(`/items/${variantId}`, locale), { quantity }).then(publish);
 }
 
 export function removeCartItem(variantId: number, locale: AppLocale): Promise<Cart> {
-  return sendWithSession<Cart>("DELETE", path(`/items/${variantId}`, locale));
+  return sendWithSession<Cart>("DELETE", path(`/items/${variantId}`, locale)).then(publish);
 }
 
 /** The server's refusal codes the interface has its own wording for (see Cart.errors in the messages). */

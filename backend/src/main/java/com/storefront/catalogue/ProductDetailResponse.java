@@ -28,7 +28,8 @@ public record ProductDetailResponse(
 	public record Spec(String name, String value) {
 	}
 
-	public record Image(String url, String alt) {
+	/** {@code variantId} is null for an image shared by every variant; otherwise it is shown only for that variant. */
+	public record Image(String url, String alt, Long variantId) {
 	}
 
 	/**

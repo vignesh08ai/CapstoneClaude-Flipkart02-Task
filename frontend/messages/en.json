@@ -8,7 +8,8 @@
     "skipToContent": "Skip to main content",
     "homeLink": "Storefront home",
     "languageNav": "Choose language",
-    "cartLink": "Cart"
+    "cartLink": "Cart",
+    "cartLinkWithCount": "Cart, {count, plural, one {# item} other {# items}}"
   },
   "Search": {
     "label": "Search products",

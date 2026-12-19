@@ -1,5 +1,6 @@
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
+import CartLink from "./CartLink";
 import LanguageSwitcher from "./LanguageSwitcher";
 import SearchForm from "./SearchForm";
 
@@ -12,9 +13,7 @@ export default function Header() {
           {t("Metadata.siteName")}
         </Link>
         <SearchForm />
-        <Link href="/cart" className="cart-link">
-          {t("Common.cartLink")}
-        </Link>
+        <CartLink />
         <LanguageSwitcher />
       </div>
     </header>
