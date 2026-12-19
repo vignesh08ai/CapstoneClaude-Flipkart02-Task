@@ -253,7 +253,7 @@ for (const line of (codeReview.split(/^## 5\. /m)[1]?.split(/^## /m)[0] ?? "").s
   else if (!line.trim()) limits.push(null); // a blank line ends the current bullet
 }
 for (const l of limits.filter(Boolean).filter((l) => l.startsWith("- "))) add(l);
-add("- The cart, checkout, order tracking, returns, pricing and coupons are not built, so none of their requirements can be verified yet (see the table above).");
+add("- Order tracking, cancellation and returns are not built, so none of their requirements can be verified yet (see the table above). Checkout and order placement are built, but only personal-data logging is tested for NFR-8c: encryption at rest is not built.");
 add("- Passing tests show the code does what the tests say; they cannot show that the requirements themselves are right or complete.");
 if (skipped.length) add(`- These steps could not run, so their results are unknown: ${skipped.map((s) => s.title).join("; ")}.`);
 add("");

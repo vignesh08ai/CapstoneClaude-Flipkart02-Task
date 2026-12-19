@@ -11,7 +11,7 @@ import org.springframework.stereotype.Repository;
 /**
  * All coupon SQL. Codes are matched without regard to case. Every statement that touches a cart is scoped
  * by the session id, so one guest can never reach another's coupon (NFR-8b). Nothing here changes the
- * usage count: that happens only when an order is placed (T23, decision D-32).
+ * usage count except {@link #consumeUse}, which is called only when an order is placed (T23, decision D-32).
  */
 @Repository
 public class CouponRepository {
@@ -55,6 +55,20 @@ public class CouponRepository {
 		jdbc.sql("UPDATE cart SET coupon_id = NULL, updated_at = now() WHERE session_id = :sid AND coupon_id IS NOT NULL")
 			.param("sid", sessionId)
 			.update();
+	}
+
+	/**
+	 * Uses up one use of the coupon, in one conditional statement (decision D-32): the row is changed only while
+	 * the limit has not been reached, so orders placed at the same moment can never pass the usage limit. Returns
+	 * false when no use was left. Runs in the caller's transaction (the order), so a failed order gives the use back.
+	 */
+	public boolean consumeUse(long couponId) {
+		return jdbc.sql("""
+				UPDATE coupon SET used_count = used_count + 1
+				WHERE id = :id AND (usage_limit IS NULL OR used_count < usage_limit)
+				""")
+			.param("id", couponId)
+			.update() > 0;
 	}
 
 	private static Coupon map(ResultSet rs, int row) throws SQLException {

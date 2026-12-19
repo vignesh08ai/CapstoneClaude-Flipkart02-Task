@@ -9,7 +9,7 @@ had a release yet, so everything sits under Unreleased.
 ### Added
 
 - Requirements (`requirements.md`), architecture (`architecture.md`), design
-  review with 35 recorded decisions (`design-review.md`) and a dependency-ordered
+  review with 45 recorded decisions (`design-review.md`) and a dependency-ordered
   implementation plan of 45 tasks (`impl-plan.md`).
 - Spring Boot 4.2.1 backend on Java 21 with Flyway migrations (baseline,
   catalogue, guest sessions), a single error body with correlation id,
@@ -24,7 +24,7 @@ had a release yet, so everything sits under Unreleased.
   minute per client.
 - Next.js 16 frontend with English and Hindi routes, an accessible page shell,
   search page, runtime `/api` proxy to the backend and an exact money formatter.
-- 318 backend tests and 355 frontend tests, with coverage gates (backend 95%
+- 452 backend tests and 495 frontend tests, with coverage gates (backend 95%
   lines and 84% branches; frontend 97% lines and 92% branches).
 - Verification suite in `verify/` (15 steps): tests, dependency vulnerability
   scan, document structure and consistency checks, diagram parsing, encoding
@@ -93,8 +93,45 @@ had a release yet, so everything sits under Unreleased.
   delivery", a coupon box with plain reasons and live-region announcements, and price details; all
   amounts are formatted with `formatPaise` (D-35). English and Hindi; Hindi pending review (D-14).
 
+- Checkout and order placement (T20 to T25, FR-3.1 to FR-3.7, FR-4.2, FR-5.2, FR-2.6, NFR-2):
+  `POST /api/v1/orders` places an order from the guest's cart in one transaction (migration V7):
+  the cart is locked, a repeated `Idempotency-Key` returns the original order (200) or is refused
+  when the request differs (409), the cart is priced again with the cart's own pricing run and
+  compared with the total the customer saw (409 `PRICE_CHANGED`), the coupon is re-checked and its
+  use is counted with one conditional UPDATE, stock is deducted atomically (one conditional UPDATE
+  per variant, in variant id order), the mock payment is taken, and the order is split into one
+  shipment per seller with lines that copy price, coupon share and the category's return window.
+  Short stock is refused with every short line named and the cart lowered or emptied of them
+  (D-39); a failed mock payment (`tok_declined`, `tok_insufficient_funds`, `tok_timeout`, `tok_slow`
+  with a 3 s limit) leaves no order, the stock as it was and the coupon use unchanged; if saving
+  fails after payment the payment is voided. `GET /api/v1/orders/{id}` returns an order to the
+  session that placed it only; anyone else gets the same "not found" as for a number that does not
+  exist. Order numbers are random (`SF-7K3Q-9XM2-4TBD`, D-36). Placing is limited to 10 a minute per
+  client address. Personal data is kept out of the logs. Decisions D-36 to D-43.
+- Checkout and confirmation screens (T25) at `/en/checkout`, `/hi/checkout` and
+  `/{en,hi}/orders/{id}/confirmation`: labelled form with inline PIN, phone and email checks, three
+  payment choices with a marked demonstration-result menu for the mock gateway, one Idempotency-Key per
+  attempt reused on retry, protection against double clicks, plain handling of price changes, short stock,
+  coupons that stopped qualifying, each payment failure and network errors, and a confirmation with the
+  order number, delivery address, shipments, return windows and totals. A "Proceed to checkout" link is
+  in the cart. English and Hindi; Hindi pending review (D-14); decision D-45.
+- The home page shows products (D-44): links to the 7 categories and three sections of the search
+  page's product cards (top rated, biggest deals, new arrivals) from the existing search API, rendered
+  per request with answers reused for 5 minutes (an empty answer is always checked again), and a plain
+  message with the categories still shown when the backend is down; `next build` no longer needs a backend.
+
 ### Changed
 
+- `ApiError` has an optional `details` object for refusals that give the client facts to act on (stock
+  left per line, the current total). Invalid request bodies now name the exact field (`address.pin`) in
+  `fieldErrors` where before every field of a body was reported as `request`.
+- The database's own messages (which can quote a whole row) are no longer logged for integrity errors;
+  only the SQL state is.
+- `GET /api/v1/products` is now also used by the home page with `inStock=true`; no change to the API.
+- Document checks: "Every endpoint in README exists in a controller" now also expects the two order
+  endpoints and reads the order controller, the self-test's "endpoint no controller serves" situation uses
+  a different made-up address (`/api/v1/orders` is real now) and it has two new situations (44), and the
+  verification report no longer says checkout is not built.
 - The cart screen no longer says that delivery charges and coupons come later, and the cart response
   has new fields (`percentOff`, `lineMrpPaise`, `couponSharePaise`, `sellerId` per line; `coupon`,
   `shipments`, `totals`); the old fields are unchanged.
@@ -134,7 +171,8 @@ Found by code review and the verification suite before this first change set:
 - Session tokens are never stored, only their hash; the cookie is HttpOnly,
   Secure, SameSite=Lax and host-bound.
 - State-changing session calls need the CSRF header.
-- Rate limit on session creation and on coupon attempts (10 a minute per client address); 429 responses carry `Retry-After`.
+- Rate limit on session creation, on coupon attempts and on order placement (10 a minute per client address); 429 responses carry `Retry-After`.
+- No card number, UPI id or token is ever stored (a test proves no column could hold one) and a card number sent as a payment token is refused. Name, phone, email and address never reach the logs (tested). **They are not encrypted at rest yet** (D-42).
 - Search input is escaped, parameterised, and fuzz-tested (700 requests).
 - No known vulnerabilities in the 130 Maven dependencies (OSV) or the frontend
   (`npm audit`).
@@ -146,5 +184,8 @@ Found by code review and the verification suite before this first change set:
 
 ### Not yet built
 
-- Checkout, orders, payment, returns and tracking (T20 to T34 and their screens). The coupon usage count
-  is raised only when an order is placed (T23). See "Known Limitations" in `PULL_REQUEST.md`.
+- Order tracking, cancellation and returns (T26 to T34 and their screens), the "My orders" list and the
+  lookup by order number and phone or email (T29, T30). The overall order status is only a placeholder
+  (the shipments' status, or "in progress") until T29.
+- Encryption of personal data at rest, the retention job and the audit log (T35, T37): NFR-8c is only partly met.
+- Whether a cancelled order gives its coupon use back (decided with T31).

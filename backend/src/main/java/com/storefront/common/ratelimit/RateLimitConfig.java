@@ -22,4 +22,10 @@ class RateLimitConfig {
 	FixedWindowRateLimiter couponApplyLimiter(RateLimitProperties properties, Clock clock) {
 		return new FixedWindowRateLimiter(properties.couponApplyPerMinute(), Duration.ofMinutes(1), clock);
 	}
+
+	/** Stops one client from placing orders in a loop, for example to drain stock or probe coupons (decision D-41). */
+	@Bean
+	FixedWindowRateLimiter orderPlaceLimiter(RateLimitProperties properties, Clock clock) {
+		return new FixedWindowRateLimiter(properties.orderPlacePerMinute(), Duration.ofMinutes(1), clock);
+	}
 }

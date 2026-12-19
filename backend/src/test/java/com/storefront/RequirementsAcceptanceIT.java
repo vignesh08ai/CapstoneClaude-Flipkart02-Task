@@ -30,8 +30,9 @@ import com.storefront.testsupport.IntegrationTest;
  * named after the requirement it checks (FR_1_4 is FR-1.4) and runs against ALL 504 products of the real
  * seed catalogue, so a data problem in any single product is found, not just in a hand-made example.
  *
- * Requirements for checkout, orders and returns are not implemented yet, so they have no test here;
- * verify/reports/verification-report.md lists which requirements are covered by a task and what state it is in.
+ * Checkout and order placement (FR-3.x) are tested here too, with every category of the seed. Order tracking and
+ * returns (FR-4.1, FR-4.3, FR-4.4, FR-5.1, FR-5.3 to FR-5.5) are not implemented yet, so they have no test here;
+ * verification-report.md lists which requirements are covered by a task and what state it is in.
  */
 @IntegrationTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -449,6 +450,150 @@ class RequirementsAcceptanceIT {
 			assertThat(days).as("return window of product %d (%s)", id, category).isEqualTo(agreed.get(category));
 			assertThat(returnable).as("returnable flag of product %d", id).isEqualTo(days > 0);
 		});
+	}
+
+	// ---- checkout and orders (T20 to T24): FR-3.1 to FR-3.7, FR-4.2, FR-5.2, NFR-2, NFR-8b on the real seed ----
+
+	private static String orderJson(long total, String method, String token) {
+		return "{\"expectedTotalPaise\":" + total + ",\"contact\":{\"name\":\"Asha Verma\",\"phone\":\"9876543210\",\"email\":\"asha@example.in\"},"
+				+ "\"address\":{\"line1\":\"12 MG Road\",\"city\":\"Pune\",\"state\":\"Maharashtra\",\"pin\":\"411001\"},"
+				+ "\"payment\":{\"method\":\"" + method + "\"" + (token == null ? "" : ",\"token\":\"" + token + "\"") + "}}";
+	}
+
+	private org.springframework.mock.web.MockHttpServletResponse placeOrder(Browser b, String key, String body) throws Exception {
+		return call(b, MockMvcRequestBuilders.post("/api/v1/orders").header("Idempotency-Key", key).content(body));
+	}
+
+	private static String key() {
+		return java.util.UUID.randomUUID().toString().replace("-", "");
+	}
+
+	private int stockOf(long variantId) {
+		return jdbc.sql("SELECT available FROM inventory WHERE variant_id = :v").param("v", variantId).query(Integer.class).single();
+	}
+
+	private void resetOrders() {
+		jdbc.sql("DELETE FROM orders").update();
+	}
+
+	@Test
+	void FR_3_1_to_FR_3_3_FR_3_7_FR_4_2_FR_5_2_everyCategoryOfTheSeedCanBeOrderedWithEveryPaymentMethodAndSplitsPerSeller() throws Exception {
+		Map<String, Integer> agreed = Map.of("fashion", 15, "electronics", 10, "mobiles", 7, "home-furniture", 10, "books", 7,
+				"beauty-personal-care", 7, "grocery-perishables", 0);
+		record Pick(long variantId, long sellerId) {
+		}
+		int orders = 0;
+		int multiSeller = 0;
+		try {
+			for (String category : agreed.keySet()) {
+				// the cheapest in-stock variant of up to three different sellers in this category
+				List<Pick> picks = jdbc.sql("""
+						SELECT DISTINCT ON (p.seller_id) v.id, p.seller_id
+						FROM variant v JOIN product p ON p.id = v.product_id JOIN category c ON c.id = p.category_id JOIN inventory i ON i.variant_id = v.id
+						WHERE c.slug = :slug AND i.available >= 3 ORDER BY p.seller_id, v.price_paise, v.id
+						""").param("slug", category).query((rs, n) -> new Pick(rs.getLong(1), rs.getLong(2))).list().stream().limit(3).toList();
+				assertThat(picks).as("category %s has in-stock variants", category).isNotEmpty();
+				for (String method : List.of("UPI", "CARD", "COD")) {
+					Browser b = newBrowser();
+					Map<Long, Integer> before = new java.util.LinkedHashMap<>();
+					for (Pick pick : picks) {
+						before.put(pick.variantId(), stockOf(pick.variantId()));
+						assertThat(call(b, MockMvcRequestBuilders.post("/api/v1/cart/items")
+							.content("{\"variantId\":" + pick.variantId() + ",\"quantity\":2}")).getStatus()).isEqualTo(200);
+					}
+					String cart = call(b, get("/api/v1/cart")).getContentAsString();
+					long total = ((Number) JsonPath.read(cart, "$.totals.grandTotalPaise")).longValue();
+
+					var response = placeOrder(b, key(), orderJson(total, method, null));
+					String json = response.getContentAsString();
+					assertThat(response.getStatus()).as("%s %s: %s", category, method, json).isEqualTo(201);
+					orders++;
+					assertThat((String) JsonPath.read(json, "$.orderId")).matches("^SF-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$");
+					// FR-3.3: exactly the ordered quantity was taken
+					before.forEach((id, was) -> assertThat(stockOf(id)).as("stock of variant %d", id).isEqualTo(was - 2));
+					// FR-4.2: one shipment per seller
+					List<Object> shipments = JsonPath.read(json, "$.shipments");
+					assertThat(shipments).hasSize(picks.size());
+					if (picks.size() > 1) {
+						multiSeller++;
+					}
+					// FR-5.2: the window of the category is copied onto every line
+					List<Integer> windows = JsonPath.read(json, "$.shipments[*].lines[*].returnWindowDays");
+					assertThat(windows).hasSize(picks.size()).allMatch(w -> w.equals(agreed.get(category)));
+					// the order total is the cart total, and the shipments add up to it
+					assertThat(((Number) JsonPath.read(json, "$.totals.totalPaise")).longValue()).isEqualTo(total);
+					List<Number> parts = JsonPath.read(json, "$.shipments[*].totalPaise");
+					assertThat(parts.stream().mapToLong(Number::longValue).sum()).isEqualTo(total);
+					// FR-3.7 and NFR-8b: the cart is empty, the owner can read the order, another browser cannot
+					assertThat((List<?>) JsonPath.read(call(b, get("/api/v1/cart")).getContentAsString(), "$.items")).isEmpty();
+					String id = JsonPath.read(json, "$.orderId");
+					assertThat(call(b, get("/api/v1/orders/" + id)).getStatus()).isEqualTo(200);
+					assertThat(call(newBrowser(), get("/api/v1/orders/" + id)).getStatus()).isEqualTo(404);
+					// give the stock back for the next order and for the other tests
+					before.forEach((vid, was) -> jdbc.sql("UPDATE inventory SET available = :a WHERE variant_id = :v").param("a", was).param("v", vid).update());
+				}
+			}
+		}
+		finally {
+			resetOrders();
+		}
+		assertThat(orders).isEqualTo(21);
+		assertThat(multiSeller).as("the seed lets one cart hold several sellers").isPositive();
+	}
+
+	@Test
+	void FR_3_1_FR_3_5_FR_3_6_NFR_2_aBadPinIsRefusedAFailedPaymentChangesNothingAndADoubleSubmitMakesOneOrder() throws Exception {
+		long variantId = jdbc.sql("SELECT variant_id FROM inventory WHERE available >= 5 ORDER BY variant_id LIMIT 1").query(Long.class).single();
+		int initial = stockOf(variantId);
+		try {
+			Browser b = newBrowser();
+			call(b, MockMvcRequestBuilders.post("/api/v1/cart/items").content("{\"variantId\":" + variantId + ",\"quantity\":2}"));
+			long total = ((Number) JsonPath.read(call(b, get("/api/v1/cart")).getContentAsString(), "$.totals.grandTotalPaise")).longValue();
+
+			// FR-3.1: a PIN code that starts with 0 is refused
+			assertThat(placeOrder(b, key(), orderJson(total, "COD", null).replace("411001", "011001")).getStatus()).isEqualTo(400);
+			// FR-3.5: mock payment failure leaves no order and the stock as it was; the cart is kept so the user can retry
+			var failed = placeOrder(b, key(), orderJson(total, "CARD", "tok_declined"));
+			assertThat(failed.getStatus()).isEqualTo(402);
+			assertThat(stockOf(variantId)).isEqualTo(initial);
+			assertThat(jdbc.sql("SELECT count(*) FROM orders").query(Long.class).single()).isZero();
+			// FR-3.6: the same key twice is one order
+			String key = key();
+			assertThat(placeOrder(b, key, orderJson(total, "UPI", "tok_success")).getStatus()).isEqualTo(201);
+			assertThat(placeOrder(b, key, orderJson(total, "UPI", "tok_success")).getStatus()).isEqualTo(200);
+			assertThat(jdbc.sql("SELECT count(*) FROM orders").query(Long.class).single()).isEqualTo(1);
+			assertThat(stockOf(variantId)).isEqualTo(initial - 2);
+		}
+		finally {
+			jdbc.sql("UPDATE inventory SET available = :a WHERE variant_id = :v").param("a", initial).param("v", variantId).update();
+			resetOrders();
+		}
+	}
+
+	@Test
+	void FR_3_3_FR_3_4_NFR_2_theLastUnitGoesToOneBuyerAndTheOtherCartIsAdjusted() throws Exception {
+		long variantId = jdbc.sql("SELECT variant_id FROM inventory WHERE available >= 5 ORDER BY variant_id DESC LIMIT 1").query(Long.class).single();
+		int initial = stockOf(variantId);
+		try {
+			jdbc.sql("UPDATE inventory SET available = 2 WHERE variant_id = :v").param("v", variantId).update();
+			Browser first = newBrowser();
+			Browser second = newBrowser();
+			for (Browser b : List.of(first, second)) {
+				call(b, MockMvcRequestBuilders.post("/api/v1/cart/items").content("{\"variantId\":" + variantId + ",\"quantity\":2}"));
+			}
+			long total = ((Number) JsonPath.read(call(first, get("/api/v1/cart")).getContentAsString(), "$.totals.grandTotalPaise")).longValue();
+			assertThat(placeOrder(first, key(), orderJson(total, "COD", null)).getStatus()).isEqualTo(201);
+			var refused = placeOrder(second, key(), orderJson(total, "COD", null));
+			assertThat(refused.getStatus()).isEqualTo(409);
+			assertThat((String) JsonPath.read(refused.getContentAsString(), "$.code")).isEqualTo("INSUFFICIENT_STOCK");
+			// FR-3.4: the cart no longer holds the sold-out line
+			assertThat((List<?>) JsonPath.read(call(second, get("/api/v1/cart")).getContentAsString(), "$.items")).isEmpty();
+			assertThat(stockOf(variantId)).isZero();
+		}
+		finally {
+			jdbc.sql("UPDATE inventory SET available = :a WHERE variant_id = :v").param("a", initial).param("v", variantId).update();
+			resetOrders();
+		}
 	}
 
 	// ---- NFR-7: Hindi and rupees ----

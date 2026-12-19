@@ -4,7 +4,7 @@
 //
 // It starts the built app on a free port, points it at a stub backend that records what it receives,
 // and checks the things unit tests cannot: the <html lang> attribute, redirects, localised 404 pages,
-// escaping of search text, the product page and its variants, the guest cart (page and API through the proxy), response headers, and the /api proxy (including that the backend address
+// escaping of search text, the home page and its products, the product page and its variants, the guest cart (page and API through the proxy), checkout and order placement (page and API through the proxy, idempotency, access control), response headers, and the /api proxy (including that the backend address
 // is read when the server starts, not when it was built).
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -35,6 +35,8 @@ function startStubBackend(port) {
   const seen = [];
   let cartQuantity = 0;
   let couponApplied = false;
+  /** Orders by Idempotency-Key, like the real backend: same key and same body replays, same key and another body conflicts. */
+  const placed = new Map();
   const server = http.createServer((req, res) => {
     const record = { method: req.method, url: req.url, headers: req.headers };
     seen.push(record);
@@ -140,6 +142,34 @@ function startStubBackend(port) {
         }
         send(200, view());
       });
+    } else if (url.pathname === "/api/v1/orders" && req.method === "POST") {
+      // A stand-in for order placement: it needs the session cookie, the CSRF header and an Idempotency-Key, like the real one.
+      const send = (status, body, extra = {}) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra }); res.end(JSON.stringify(body)); };
+      let raw = "";
+      req.on("data", (c) => { raw += c; });
+      req.on("end", () => {
+        record.body = raw;
+        if (!(req.headers.cookie ?? "").includes("__Host-sid=stub-token")) return send(401, { code: "SESSION_REQUIRED", message: "A session is required." });
+        if (req.headers["x-csrf-token"] !== "stub-csrf") return send(403, { code: "CSRF_INVALID", message: "The X-CSRF-Token header is missing or does not match the session." });
+        const key = req.headers["idempotency-key"];
+        if (!key) return send(400, { code: "IDEMPOTENCY_KEY_REQUIRED", message: "The Idempotency-Key header is required for this request" });
+        const body = JSON.parse(raw);
+        const known = placed.get(key);
+        if (known) return known.raw === raw ? send(200, known.order) : send(409, { code: "IDEMPOTENCY_KEY_REUSED", message: "This Idempotency-Key was already used for a different order request." });
+        if (body.payment?.token === "tok_declined") return send(402, { code: "PAYMENT_DECLINED", message: "The payment was declined by the bank." });
+        const order = { orderId: `SF-7K3Q-9XM2-${String(placed.size + 4000).replace(/\d/g, (d) => "ABCDEFGHJK"[d])}`, placedAt: "2026-12-19T10:30:00Z", status: "PLACED", contact: body.contact, address: body.address,
+          payment: { method: body.payment.method, state: body.payment.method === "COD" ? "PENDING" : "CAPTURED" }, shipments: [], totals: { mrpTotalPaise: 0, itemsValuePaise: 0, productDiscountPaise: 0, couponDiscountPaise: 0, deliveryPaise: 0, totalPaise: body.expectedTotalPaise } };
+        placed.set(key, { raw, order });
+        send(201, order, { Location: `/api/v1/orders/${order.orderId}` });
+      });
+    } else if (/^\/api\/v1\/orders\/SF-[0-9A-Z-]+$/.test(url.pathname) && req.method === "GET") {
+      const send = (status, body) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
+      const cookie = req.headers.cookie ?? "";
+      if (!cookie.includes("__Host-sid=")) return send(401, { code: "SESSION_REQUIRED", message: "A session is required." });
+      const found = [...placed.values()].find((p) => p.order.orderId === url.pathname.split("/").pop());
+      // Only the session that placed it (stub-token) may read it; anyone else gets the same answer as for an unknown order.
+      if (!found || !cookie.includes("__Host-sid=stub-token")) return send(404, { code: "ORDER_NOT_FOUND", message: "Order not found" });
+      send(200, found.order);
     } else if (req.method === "GET" && req.url === "/api/v1/session") {
       // Asking never creates a session: active only when the browser sent the cookie.
       const active = (req.headers.cookie ?? "").includes("__Host-sid=stub-token");
@@ -235,6 +265,23 @@ async function main() {
     check("/hi has the Hindi heading", r.text.includes("Storefront में आपका स्वागत है"));
     check("/hi language switcher links to /en and marks Hindi current",
       /href="\/en"/.test(r.text) && /aria-current="true"[^>]*>हिन्दी|हिन्दी/.test(r.text));
+
+    console.log("\nHome page (landing)");
+    check("the home page asked the backend for products when it was first built for a visitor", seen.some((q) => q.url.startsWith("/api/v1/products?") && q.url.includes("sort=rating") && q.url.includes("lang=en")),
+      JSON.stringify(seen.map((q) => q.url)));
+    r = await page(base, "/en");
+    check("the home page has products in the HTML itself (no JavaScript needed)", r.text.includes("Kiraya Eco Kurta") && r.text.includes("₹1,299") && r.text.includes("35% off"));
+    check("...in sections: top rated, biggest deals, new arrivals", r.text.includes("Top rated") && r.text.includes("Biggest deals") && r.text.includes("New arrivals"));
+    check("...with a link for each of the 7 categories", ["fashion", "electronics", "mobiles", "home-furniture", "books", "beauty-personal-care", "grocery-perishables"].every((c) => r.text.includes(`href="/en/search?category=${c}"`)));
+    check("...each product card links to its page", r.text.includes('href="/en/products/1"'));
+    check("...and its picture goes through the image optimiser", /<img[^>]+src="\/_next\/image\?url=https%3A%2F%2Fplacehold\.co/.test(r.text));
+    check("markup in a product title on the home page is shown as text", r.text.includes("Tricky &lt;b&gt;bold&lt;/b&gt; &amp; co") && !r.text.includes("Tricky <b>bold</b>"));
+    r = await page(base, "/hi");
+    check("the Hindi home page has Hindi products and Hindi section names", r.text.includes("कीराया इको कुर्ता") && r.text.includes("सबसे बड़ी छूट") && r.text.includes('href="/hi/search?category=books"'));
+    seen.length = 0;
+    await page(base, "/en");
+    await page(base, "/hi");
+    check("repeat visits are served from Next.js's 5-minute data cache and cost the backend nothing", !seen.some((q) => q.url.startsWith("/api/v1/products")), JSON.stringify(seen.map((q) => q.url)));
 
     console.log("\nNot found");
     r = await page(base, "/en/nothing-here");
@@ -415,6 +462,54 @@ async function main() {
     check("the Hindi cart page is titled in Hindi", r.text.includes("<title>आपका कार्ट | Storefront</title>"));
     check("the header links to the cart", r.text.includes('href="/hi/cart"'));
 
+    console.log("\nCheckout and orders through the proxy (stand-in backend)");
+    const place = (key, body, headers = jsonHeaders) =>
+      page(base, "/api/v1/orders?lang=en", { method: "POST", headers: { ...headers, ...(key ? { "idempotency-key": key } : {}) }, body: JSON.stringify(body) });
+    const orderBody = (method = "COD", token) => ({ expectedTotalPaise: 233820, contact: { name: "Asha Verma", phone: "9876543210", email: "asha@example.in" },
+      address: { line1: "12 MG Road", city: "Pune", state: "Maharashtra", pin: "411001" }, payment: { method, ...(token ? { token } : {}) } });
+    const KEY = "0123456789abcdef0123456789abcdef";
+    r = await page(base, "/api/v1/orders", { method: "POST", headers: { "content-type": "application/json", "idempotency-key": KEY }, body: JSON.stringify(orderBody()) });
+    check("placing an order without the session cookie is refused", r.response.status === 401 && JSON.parse(r.text).code === "SESSION_REQUIRED");
+    r = await place(KEY, orderBody(), { ...jsonHeaders, "x-csrf-token": "wrong" });
+    check("placing an order with a wrong CSRF token is refused", r.response.status === 403 && JSON.parse(r.text).code === "CSRF_INVALID");
+    r = await place(undefined, orderBody());
+    check("placing an order without an Idempotency-Key is refused", r.response.status === 400 && JSON.parse(r.text).code === "IDEMPOTENCY_KEY_REQUIRED");
+    seen.length = 0;
+    r = await place(KEY, orderBody());
+    const posted = seen.find((q) => q.method === "POST" && q.url.startsWith("/api/v1/orders"));
+    const first = JSON.parse(r.text);
+    check("placing an order is forwarded with the path, language, cookie, CSRF header, Idempotency-Key and JSON body, and answers 201 with an order number",
+      r.response.status === 201 && posted?.url === "/api/v1/orders?lang=en" && posted.headers.cookie === "__Host-sid=stub-token" && posted.headers["x-csrf-token"] === "stub-csrf"
+      && posted.headers["idempotency-key"] === KEY && JSON.parse(posted.body).payment.method === "COD" && /^SF-/.test(first.orderId), JSON.stringify(posted));
+    check("the Location header and no-store survive the proxy", (r.response.headers.get("location") ?? "").endsWith(`/api/v1/orders/${first.orderId}`) && (r.response.headers.get("cache-control") ?? "").includes("no-store"));
+    r = await place(KEY, orderBody());
+    check("the same key and the same request give back the same order (200, not 201)", r.response.status === 200 && JSON.parse(r.text).orderId === first.orderId);
+    r = await place(KEY, orderBody("UPI"));
+    check("the same key with a different request is a conflict", r.response.status === 409 && JSON.parse(r.text).code === "IDEMPOTENCY_KEY_REUSED");
+    r = await place("fedcba9876543210fedcba9876543210", orderBody("CARD", "tok_declined"));
+    check("a failed mock payment is a 402 with its own code, and no order", r.response.status === 402 && JSON.parse(r.text).code === "PAYMENT_DECLINED");
+    r = await page(base, `/api/v1/orders/${first.orderId}`, { headers: { cookie: "__Host-sid=stub-token" } });
+    check("the session that placed an order can read it", r.response.status === 200 && JSON.parse(r.text).orderId === first.orderId && JSON.parse(r.text).contact.name === "Asha Verma");
+    r = await page(base, `/api/v1/orders/${first.orderId}`, { headers: { cookie: "__Host-sid=someone-else" } });
+    const foreign = r;
+    r = await page(base, "/api/v1/orders/SF-AAAA-AAAA-AAAA", { headers: { cookie: "__Host-sid=someone-else" } });
+    check("another session gets 'not found', exactly like for an order that does not exist", foreign.response.status === 404 && JSON.parse(foreign.text).code === "ORDER_NOT_FOUND" && foreign.text === r.text && !foreign.text.includes("Asha"));
+    r = await page(base, `/api/v1/orders/${first.orderId}`);
+    check("without a session the order is refused", r.response.status === 401);
+
+    r = await page(base, "/en/checkout");
+    check("the checkout page renders with its heading, tab title and loading state (the cart is read in the browser)",
+      r.response.status === 200 && r.text.includes("<h1") && r.text.includes("<title>Checkout | Storefront</title>") && r.text.includes("Loading your checkout"));
+    r = await page(base, "/hi/checkout");
+    check('the Hindi checkout page has <html lang="hi">, Hindi text and a Hindi title', /<html lang="hi"/.test(r.text) && r.text.includes("चेकआउट") && r.text.includes("<title>चेकआउट | Storefront</title>"));
+    seen.length = 0;
+    r = await page(base, `/en/orders/${first.orderId}/confirmation`);
+    check("the confirmation page renders in the shell with its title and no order data in the HTML (it is read in the browser, by the session that placed it)",
+      r.response.status === 200 && r.text.includes("<title>Order placed | Storefront</title>") && r.text.includes("Loading your order") && !r.text.includes("Asha Verma") && !r.text.includes(first.orderId.slice(-4) + "</strong>"));
+    check("...and the server did not ask the backend for the order", !seen.some((q) => q.url.startsWith("/api/v1/orders")), JSON.stringify(seen.map((q) => q.url)));
+    r = await page(base, `/hi/orders/${first.orderId}/confirmation`);
+    check("the Hindi confirmation page is titled in Hindi", r.response.status === 200 && r.text.includes("<title>ऑर्डर हो गया | Storefront</title>"));
+
     r = await page(base, "/api/v1/broken");
     check("a backend error keeps its status and body", r.response.status === 400 && JSON.parse(r.text).code === "VALIDATION_FAILED");
     check("the backend is told which client asked (X-Forwarded-For)", Boolean(search?.headers["x-forwarded-for"]), JSON.stringify(search?.headers));
@@ -433,6 +528,27 @@ async function main() {
       r.response.status === 200 && r.text.includes("We could not load this product") && r.text.includes("Try again"));
     r = await page(base, "/hi/products/1");
     check("...and in Hindi", r.text.includes("हम यह उत्पाद लोड नहीं कर सके"));
+
+    // A second server whose backend is not there at all, and that has never been given an answer to keep:
+    // the home page must still render, with the categories and a plain message (decision D-44).
+    console.log("\nHome page when the backend has never been reachable");
+    const deadBackendPort = await freePort();
+    const lonelyPort = await freePort();
+    const lonely = spawn(process.execPath, [nextBin, "start", "-p", String(lonelyPort), "-H", "127.0.0.1"], {
+      env: { ...process.env, BACKEND_URL: `http://127.0.0.1:${deadBackendPort}` },
+      stdio: "ignore",
+    });
+    try {
+      const lonelyBase = `http://127.0.0.1:${lonelyPort}`;
+      await waitUntilReady(`${lonelyBase}/en`, lonely);
+      r = await page(lonelyBase, "/en");
+      check("the home page answers 200 with its heading and the 7 categories", r.response.status === 200 && r.text.includes("Welcome to Storefront") && r.text.includes('href="/en/search?category=books"'));
+      check("...and a plain-language message with a retry link instead of products", r.text.includes("We could not load products right now") && r.text.includes('role="alert"') && !r.text.includes("INTERNAL_ERROR"));
+      r = await page(lonelyBase, "/hi");
+      check("...in Hindi too", r.response.status === 200 && r.text.includes("अभी हम उत्पाद लोड नहीं कर सके"));
+    } finally {
+      stopProcessTree(lonely);
+    }
   } finally {
     stopProcessTree(app);
     stub.closeAllConnections();

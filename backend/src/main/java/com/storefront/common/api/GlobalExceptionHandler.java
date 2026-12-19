@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.method.ParameterErrors;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -33,7 +34,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	ResponseEntity<ApiError> handleApi(ApiException ex) {
 		return ResponseEntity.status(ex.getStatus())
 			.headers(ex.getHeaders())
-			.body(ApiError.of(ex.getCode(), ex.getMessage(), CorrelationIdFilter.current()));
+			.body(ex.getDetails() == null ? ApiError.of(ex.getCode(), ex.getMessage(), CorrelationIdFilter.current())
+					: ApiError.of(ex.getCode(), ex.getMessage(), CorrelationIdFilter.current(), ex.getDetails()));
 	}
 
 	@ExceptionHandler(ConstraintViolationException.class)
@@ -52,7 +54,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	 */
 	@ExceptionHandler(DataIntegrityViolationException.class)
 	ResponseEntity<ApiError> handleIntegrity(DataIntegrityViolationException ex) {
-		log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+		// Only the SQL state is logged: the database's message can quote the whole failing row, personal data included (NFR-8c).
+		Throwable cause = ex.getMostSpecificCause();
+		log.warn("Data integrity violation (SQL state {})", cause instanceof java.sql.SQLException sql ? sql.getSQLState() : "unknown");
 		return ResponseEntity.status(HttpStatus.CONFLICT)
 			.body(ApiError.of("CONFLICT", "The request conflicts with the current state of the data. Please try again.",
 					CorrelationIdFilter.current()));
@@ -106,6 +110,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 			HttpHeaders headers, HttpStatusCode status, WebRequest request) {
 		List<ApiError.FieldViolation> fields = new ArrayList<>();
 		ex.getParameterValidationResults().forEach(result -> {
+			if (result instanceof ParameterErrors errors && !errors.getFieldErrors().isEmpty()) {
+				// A body checked field by field: name the exact field, for example address.pin, so a form can mark it.
+				errors.getFieldErrors().forEach(e -> fields.add(new ApiError.FieldViolation(e.getField(), e.getDefaultMessage())));
+				return;
+			}
 			String name = result.getMethodParameter().getParameterName();
 			result.getResolvableErrors()
 				.forEach(error -> fields.add(new ApiError.FieldViolation(name == null ? "parameter" : name,

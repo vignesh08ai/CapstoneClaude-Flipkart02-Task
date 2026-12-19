@@ -81,6 +81,15 @@ class CartService {
 	}
 
 	private CartResponse priced(UUID sessionId, List<CartRepository.Row> rows) {
+		return pricedFully(sessionId, rows).response();
+	}
+
+	/** Everything the cart screen and the order need from one pricing run, so both use the same numbers (D-35, D-40). */
+	record PricedCart(CartResponse response, List<CartRepository.Row> rows, Pricing.Result pricing, Optional<Coupon> coupon,
+			Optional<CouponProblem> couponProblem) {
+	}
+
+	PricedCart pricedFully(UUID sessionId, List<CartRepository.Row> rows) {
 		long itemsValue = itemsValue(rows);
 		Optional<Coupon> applied = coupons.appliedTo(sessionId);
 		Optional<CouponProblem> problem = applied.flatMap(c -> CouponRules.check(c, itemsValue, clock.instant()));
@@ -103,7 +112,8 @@ class CartService {
 					problem.map(pr -> new Problem(pr.code(), pr.message())).orElse(null)))
 			.orElse(null);
 		int count = rows.stream().mapToInt(CartRepository.Row::quantity).sum();
-		return new CartResponse(lines, count, MAX_QUANTITY_PER_LINE, status, result.shipments(), result.totals());
+		CartResponse response = new CartResponse(lines, count, MAX_QUANTITY_PER_LINE, status, result.shipments(), result.totals());
+		return new PricedCart(response, rows, result, applied, problem);
 	}
 
 	private static long itemsValue(List<CartRepository.Row> rows) {

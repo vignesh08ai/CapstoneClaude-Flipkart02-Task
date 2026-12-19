@@ -17,18 +17,19 @@ Derived from `architecture.md` (with decisions D-1 to D-8 from `design-review.md
 | T09 | Done | Schema (V2), importer, and generated seed of 504 products. Import format is tab-separated (TSV), not CSV, so values can contain commas |
 | T10 | Done | `GET /api/v1/products`. Search uses trigram matching, see D-15 |
 | T11 | Done | `GET /api/v1/products/{id}` |
-| T13 | Done | `/en/search` and `/hi/search`: server-rendered product cards (picture, price, M.R.P. and % off, rating, out-of-stock), filter panel (category, brand, price, rating) and sort as a GET form driven by the address, paging, empty state and plain error state. Hindi text pending review (D-14). Product titles link to the product page (T14). See D-22 |
+| T13 | Done | **Also the home page** (`/en` and `/hi`, decision D-44): links to the 7 categories and three sections of the same product cards (top rated, biggest deals, new arrivals) made from the existing search API with no backend change, rendered per request with the shop's answers reused for 5 minutes, and a plain message with the categories still shown when the backend is down. `/en/search` and `/hi/search`: server-rendered product cards (picture, price, M.R.P. and % off, rating, out-of-stock), filter panel (category, brand, price, rating) and sort as a GET form driven by the address, paging, empty state and plain error state. Hindi text pending review (D-14). Product titles link to the product page (T14). See D-22 |
 | T14 | Done | `/en/products/{id}` and `/hi/products/{id}`: server-rendered images, title, brand, seller, specifications, price with M.R.P. and % off, stock state, return window or "Not returnable" (FR-5.3), and a variant chooser made of plain links (`?variant=ID`, works without JavaScript). Sold-out variants are marked; Add to cart is disabled for them with the reason (FR-1.6) and works for in-stock variants since T17. Unknown or invalid ids give the localised not-found page; a failing backend gives a plain error. **Pictures follow the variant** (FR-1.5 fully met): the API returns each picture with its `variantId` (null = shared), the seed gives variants of multi-colour products their own pictures, the page falls back to the shared ones (D-28, migration V5). The tab title is the product name (D-29). Hindi text pending review (D-14). See D-23 |
 | T15, T15a | Done | The owner lifted the hold. Backend: package `com.storefront.pricing` with the pure `Pricing.price` (product discount, one shipment per seller, coupon shared by largest remainder, delivery Rs 40 free from Rs 500, never below zero), `CouponRules`, `CouponRepository`, `CouponSeedRunner`; `Discounts.percentOf` and `Discounts.allocate` in `common.money`; migration V6 (`coupon` table, `cart.coupon_id`); `GET /api/v1/cart` now returns the priced breakdown, `POST` and `DELETE /api/v1/cart/coupon` apply and remove a coupon; a coupon is re-checked on every read and change; applying is rate limited per client address; five sample coupons with the sample catalogue. Rounding and the other rules are D-30 to D-34. **Not done here:** the coupon `used_count` is raised at order placement (T23, D-32) |
 | T17 | Done | Backend: migration V4 (`cart`, `cart_item`, removed with the session by cascade), `GET /api/v1/cart`, `POST /api/v1/cart/items`, `PATCH` and `DELETE /api/v1/cart/items/{variantId}`, `DELETE /api/v1/cart`. Stock and 10-per-line limits (refused, cart unchanged), 50 lines per cart, atomic add, per-session access. Frontend: `src/lib/cart.ts`, working Add to cart on the product page, `/en/cart` and `/hi/cart`, Cart link in the header. Limits 10 and 50 are guesses to be confirmed by the owner (D-24, D-25, D-26). Does not reserve stock |
 | T19 | Done | `/en/cart` and `/hi/cart`: lines grouped by seller shipment, each with price, M.R.P. struck through (readable by screen readers) and % off; quantity change, remove, stock-limit and out-of-stock messages; a coupon box (apply, remove, plain reasons per refusal, announcements in the live region, notice when an applied coupon stops qualifying); each shipment's delivery charge or "Free delivery"; price details (M.R.P. total, discount, coupon, delivery, total to pay) through `formatPaise`. Empty, loading and error states; English and Hindi (Hindi pending review, D-14). The header Cart link shows the item count (FR-2.11, D-27); the cart tab has a title (D-29). See D-35 |
+| T20, T21, T22, T23, T24 | Done | **Checkout and order placement (the whole of Phase 4 except the screen).** T20: migration V7 (`orders`, `sub_order`, `order_line`, `payment_attempt`, `sub_order_status_event`); the `return_request` table is left to T33. T21: package `inventory`, `InventoryService.deduct` (one conditional UPDATE per variant in ascending id order, all or nothing, only inside a transaction), `CHECK (available >= 0)`. T22: package `payment`, `PaymentGateway` interface, `MockPaymentGateway` with test tokens, `PaymentService` with the 3 s limit, authorise and capture, void on failure. T23: package `order`, `POST /api/v1/orders` and `GET /api/v1/orders/{id}`: one transaction that locks the cart, replays or refuses a repeated `Idempotency-Key`, prices the cart with the cart's own pricing run and compares with the total shown (`PRICE_CHANGED`), re-checks the coupon and raises its use with one conditional UPDATE, deducts stock (short lines named, cart lowered or emptied of them), takes the payment, splits into one sub-order per seller with lines that copy price, coupon share and return window, writes the `PLACED` event and empties the cart; random order numbers; rate limit 10 a minute per client address. T24: real concurrency tests (24 buyers racing for 5 units with opposite lock orders, 20 for the last unit, 12 for 3 coupon uses, an 8-way double submit, two tabs, failed payments under load), plus rollback and void when saving fails. Decisions D-36 to D-43. **Known gaps:** personal data is not encrypted at rest (D-42); the mock gateway answers at once, so the transaction-with-payment design is safe only for it (D-4, T44); a cancelled order does not give its coupon use back (T31 decides) |
+| T25 | Done | `/en/checkout` and `/hi/checkout`: the server's priced cart per shipment, the guest form (name, phone, email, address with PIN check, labels, hints, inline messages, focus to the first wrong field), three payment choices with a clearly marked demonstration-result menu for card and UPI, one Idempotency-Key per attempt reused on retry, protection against double clicks, plain handling of price changed, short stock, a coupon that stopped qualifying, each payment failure, network errors and server-side field errors. `/en/orders/{id}/confirmation` and `/hi/...`: the order number, status, payment, delivery address, shipments with lines, return window and status history, price details; readable only in the browser that placed the order. A "Proceed to checkout" link in the cart. Decision D-45. Hindi text pending review (D-14). **Not seen in a real browser** (T38) |
 
-All other tasks are not started. 318 backend and 355 frontend automated tests pass, plus 101 end-to-end smoke checks.
+All other tasks are not started. 452 backend and 495 frontend automated tests pass, plus 129 end-to-end smoke checks.
 
 **Code review before the first pull request (see `code-review.md`):** 13 findings fixed, with coverage gates, a dependency
 check and a smoke test added to CI. Parts of later tasks are already done as a result: from **T37** (rate limit on session
-creation, API documentation off by default; still to do: limits on search and order lookup, security headers, PII
-handling, retention job, audit log, ZAP scan) and from **T05** (health probes). T38 (colour contrast in a real browser)
+creation, API documentation off by default; since T23 also a limit on order placement and personal data kept out of logs; still to do: limits on search and order lookup, security headers, **encryption of personal data at rest**, retention job, audit log, ZAP scan) and from **T05** (health probes). T38 (colour contrast in a real browser)
 and T35 (hosting) remain.
 
 ## 1. How to Read This Plan
@@ -67,7 +68,7 @@ and T35 (hosting) remain.
 | T10 | Search and filter API: keyword, category, price, brand, rating, sort, pagination, empty state; `pg_trgm` substring matching (D-15) | P0 | L | T09, T04 | FR-1.1 to 1.3, NFR-1 |
 | T11 | Product detail API: images, price, stock, variants, specs, seller; variant-specific price and stock | P0 | M | T09, T04 | FR-1.4 to 1.6 |
 | T12 | Optional: Redis cache for hot catalogue queries (short TTL). Adds Redis to Docker Compose and hosting only if load tests show a need | P2 | S | T10 | NFR-1 |
-| T13 | Frontend: search box, filter panel, results list, empty state | P0 | L | T10, T06 | FR-1.1 to 1.3 |
+| T13 | Frontend: search box, filter panel, results list, empty state, and the home page's category links and product sections | P0 | L | T10, T06 | FR-1.1 to 1.3 |
 | T14 | Frontend: product detail page, variant selector, stock state | P0 | M | T11, T06 | FR-1.4 to 1.6 |
 
 ### Phase 3: Cart and pricing
@@ -142,7 +143,7 @@ Everything else can run beside this chain:
 
 | Track | Tasks | Can start when |
 |---|---|---|
-| A. Backend core | T01, T03, T04, T09, T20, T21, T22, T23, T24 | immediately |
+| A. Backend core (all done) | T01, T03, T04, T09, T20, T21, T22, T23, T24 | immediately |
 | B. Catalogue | T10, T11, T13, T14 | T09 done (backend) and T06 done (frontend) |
 | C. Cart | T15, T15a, T17, T19 (all done) | T09 and T07 done |
 | D. Tracking | T26, T27, T28, T29, T30 | T20 done |
@@ -153,7 +154,7 @@ Everything else can run beside this chain:
 Suggested milestones:
 
 1. **M1 Browse:** T01 to T04, T06, T09 to T11, T13, T14.
-2. **M2 Buy:** T07, T15 to T25 (T16 and T18 removed).
+2. **M2 Buy:** T07, T15 to T25 (T16 and T18 removed). **Reached:** every task of it is done, so a guest can search, fill a cart, apply a coupon, check out and see the confirmation (tested end to end through the real API; the pages were not seen in a real browser).
 3. **M3 Track:** T26 to T30.
 4. **M4 Cancel and return:** T31 to T34.
 5. **M5 Release candidate:** T35 to T43.
@@ -201,8 +202,9 @@ Suggested milestones:
 |---|---|---|
 | B-1 or B-2 arrive late | Totals and return behaviour are wrong at release | Ask the business now; placeholders keep work moving |
 | T23 is the largest and most coupled task | Delay stalls the critical path | Build it first among Phase 4 tasks; keep T21 and T22 independently testable |
-| Coupon use counted only at order placement (D-32) | Two carts can hold the last use of a coupon; the second order must be refused when T23 re-validates | T23 raises `used_count` with one conditional UPDATE in the order transaction and re-runs `CouponRules.check`; covered by a concurrency test in T24 |
-| Payment inside the transaction (D-4) | Must be redesigned before a real gateway | Tracked as T44, which must finish before any real-gateway work |
+| Coupon use counted only at order placement (D-32) | Two carts can hold the last use of a coupon; the second order must be refused when T23 re-validates | **Built:** T23 raises `used_count` with one conditional UPDATE in the order transaction and re-runs `CouponRules.check`; a test races 12 orders for 3 uses and exactly 3 succeed |
+| Payment inside the transaction (D-4) | Must be redesigned before a real gateway | Built as designed for the mock only (T23); tracked as T44, which must finish before any real-gateway work. The mock answers at once, so a late authorisation after a timeout is not exercised |
+| Personal data stored unencrypted (D-42) | NFR-8c is only partly met | Never logged (built, tested); encrypted storage (T35), the retention job and any column encryption (T37) before release; the owner decides if column encryption is required |
 | Hindi search quality | NFR-7 may fall short | T39 checks early; keep the search behind an interface |
 
 ## 6. Suggested Order for the First Two Weeks

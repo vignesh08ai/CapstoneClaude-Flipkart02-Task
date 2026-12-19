@@ -132,6 +132,12 @@ export function getCartCount(): number | undefined {
   return cartCount;
 }
 
+/** The cart was emptied by placing an order: the header shows no count without asking the server again. */
+export function clearCartCount(): void {
+  countVersion++;
+  setCartCount(0);
+}
+
 /** Forgets the count (tests, and a session that ended). */
 export function resetCartCount(): void {
   countVersion++;
