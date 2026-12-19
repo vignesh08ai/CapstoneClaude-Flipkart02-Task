@@ -1,0 +1,244 @@
+/*
+ * Design tokens and base styles. Mobile first: the default layout is a phone, wider screens add on.
+ * Colours are chosen for WCAG 2.1 AA contrast (4.5:1 for text) in both light and dark mode.
+ */
+:root {
+  --bg: #ffffff;
+  --surface: #f4f6fa;
+  --text: #1b1f27;
+  --text-muted: #4a5262;
+  --border: #c5ccd8;
+  --primary: #0b57d0;
+  --primary-text: #ffffff;
+  --focus: #b3261e;
+  --space: 1rem;
+  --radius: 0.5rem;
+  --tap: 2.75rem; /* 44px minimum touch target (WCAG 2.5.5) */
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b;
+    --surface: #1c212b;
+    --text: #eceff4;
+    --text-muted: #b4bccb;
+    --border: #3a4252;
+    --primary: #8ab4f8;
+    --primary-text: #0b1220;
+    --focus: #ffb4ab;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  /* Windows and Android Devanagari fonts come before the generic fallback so Hindi renders cleanly. */
+  font-family: system-ui, "Segoe UI", "Nirmala UI", "Noto Sans Devanagari", Roboto, Arial, sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+h1 {
+  font-size: 1.5rem;
+  line-height: 1.3;
+  margin: 0 0 var(--space);
+}
+
+a {
+  color: var(--primary);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.container {
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 var(--space); /* 16px side gutter on phones */
+}
+
+.main {
+  flex: 1;
+  padding-top: calc(var(--space) * 1.5);
+  padding-bottom: calc(var(--space) * 2);
+}
+
+.main:focus {
+  outline: none; /* focus lands here only after the skip link; the content has its own visible focus */
+}
+
+/* Keyboard focus must always be visible (WCAG 2.4.7) */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--space);
+  top: -4rem;
+  z-index: 10;
+  padding: 0.75rem 1rem;
+  background: var(--primary);
+  color: var(--primary-text);
+  border-radius: var(--radius);
+  font-weight: 600;
+}
+
+.skip-link:focus {
+  top: var(--space);
+}
+
+/* ---- header ---- */
+
+.site-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.header-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem var(--space);
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--text);
+}
+
+.search-form {
+  display: flex;
+  flex: 1 1 100%; /* full width row on phones */
+  order: 3;
+  gap: 0.5rem;
+}
+
+.search-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 0.75rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.search-form button {
+  min-height: var(--tap);
+  padding: 0 1.25rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--primary-text);
+  background: var(--primary);
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.language-list {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.language-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 0.75rem;
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+
+.language-list a[aria-current="true"] {
+  font-weight: 700;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.header-inner > nav {
+  margin-left: auto;
+}
+
+/* ---- footer ---- */
+
+.site-footer {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  padding: var(--space) 0;
+}
+
+.site-footer p {
+  margin: 0.25rem 0;
+}
+
+/* ---- wider screens ---- */
+
+@media (min-width: 48rem) {
+  h1 {
+    font-size: 2rem;
+  }
+
+  .header-inner {
+    flex-wrap: nowrap;
+  }
+
+  .search-form {
+    flex: 1 1 auto;
+    order: 0;
+    max-width: 40rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

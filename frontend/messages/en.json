@@ -1,0 +1,34 @@
+{
+  "Metadata": {
+    "siteName": "Storefront",
+    "title": "Storefront: shop fashion, electronics, mobiles and more",
+    "description": "Search and buy fashion, electronics, mobiles, home, books, beauty and grocery from trusted sellers."
+  },
+  "Common": {
+    "skipToContent": "Skip to main content",
+    "homeLink": "Storefront home",
+    "languageNav": "Choose language"
+  },
+  "Search": {
+    "label": "Search products",
+    "placeholder": "Search for products or brands",
+    "button": "Search",
+    "heading": "Search results",
+    "youSearchedFor": "You searched for: {q}",
+    "comingSoon": "Search results will appear here soon."
+  },
+  "Home": {
+    "title": "Welcome to Storefront",
+    "intro": "Shop fashion, electronics, mobiles, home and furniture, books, beauty and grocery from trusted sellers.",
+    "comingSoon": "Product browsing is coming soon."
+  },
+  "Footer": {
+    "tagline": "An online store built for India.",
+    "copyright": "© {year} Storefront. All rights reserved."
+  },
+  "NotFound": {
+    "title": "Page not found",
+    "body": "The page you are looking for does not exist.",
+    "backHome": "Go back to the home page"
+  }
+}

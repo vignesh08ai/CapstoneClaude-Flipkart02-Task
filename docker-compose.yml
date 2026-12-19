@@ -1,0 +1,23 @@
+# Local development database (task T02). Development credentials only, never use in production.
+# The automated tests do NOT need this: they run on an embedded PostgreSQL.
+# Redis is not part of the first release (decision D-17); add it here if a cache is introduced (task T12).
+# NOTE: written but not yet run, because Docker is not installed on the author's machine.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: storefront
+      POSTGRES_USER: storefront
+      POSTGRES_PASSWORD: storefront
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U storefront -d storefront"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

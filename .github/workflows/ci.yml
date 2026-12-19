@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # Runs every test (integration tests start an embedded PostgreSQL, so no service container is needed)
+      # and then the coverage gate: the build fails if line or branch coverage drops below the limits in pom.xml.
+      - name: Build, test and check coverage
+        run: ./mvnw -B verify
+      - name: Keep the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/target/site/jacoco
+          if-no-files-found: ignore
+
+  # Checks the documents like code, and the Java libraries for known vulnerabilities. See verify/ and README.md.
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: verify
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: verify/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - name: No damaged text (encoding) anywhere in the repository
+        run: node docs/check-encoding.mjs
+      - name: Documents are consistent with each other and with the code
+        run: node docs/verify-docs.mjs
+      - name: Every diagram is valid
+        run: node docs/check-diagrams.mjs
+      - name: Markdown style
+        run: npx markdownlint-cli2
+      - name: Spelling
+        run: node node_modules/cspell/bin.mjs --no-progress --config cspell.json "../*.md" "../backend/docs/*.md"
+      - name: The document checks can still fail (self-test)
+        run: node docs/selftest.mjs
+      # Sends only the public names and versions of the libraries to osv.dev.
+      - name: Known vulnerabilities in the Java libraries
+        run: node deps/osv-maven.mjs
+      - name: Known vulnerabilities in this tooling
+        run: npm audit --audit-level=moderate
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # Known-vulnerability check of every package, including development tooling.
+      - name: Check dependencies for known vulnerabilities
+        run: npm audit --audit-level=high
+      # Accessibility rules (jsx-a11y) run as part of lint and fail the build.
+      - run: npm run lint
+      - run: npm run typecheck
+      # Unit tests, including automated accessibility checks (axe) in English and Hindi, then the coverage gate.
+      - run: npm run test:coverage
+      - run: npm run build
+      # Starts the real build and checks redirects, <html lang>, 404 pages, escaping and the /api proxy.
+      - run: npm run smoke

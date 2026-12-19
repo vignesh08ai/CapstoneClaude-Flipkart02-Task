@@ -1,0 +1,14 @@
+{
+  "version": "0.2",
+  "language": "en-GB,en-US",
+  "dictionaries": ["softwareTerms", "typescript", "node", "java", "companies"],
+  "ignoreRegExpList": ["/`[^`]*`/g", "/https?:\\/\\/\\S+/g", "/[\\u0900-\\u097F]+/g"],
+  "words": [
+    "DPDP",
+    "Hinglish",
+    "HSTS",
+    "paise",
+    "Reqs",
+    "WCAG"
+  ]
+}

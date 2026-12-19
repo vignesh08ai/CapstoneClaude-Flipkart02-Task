@@ -1,0 +1,22 @@
+# Database migration rules
+
+Schema changes are made only through Flyway files in `src/main/resources/db/migration`,
+named `V<number>__<description>.sql`. Never edit a migration that has been merged; add a new one.
+
+## Backward-compatible migrations (expand, then contract)
+
+Rolling deploys run the old and the new application version side by side (NFR-3), so every
+migration must work with the previous application version.
+
+| Change | Safe way |
+|---|---|
+| Add a column | Add it nullable or with a default. Never `NOT NULL` without a default in the same release |
+| Rename a column or table | Add the new one, copy data, switch the code, drop the old one in a **later** release |
+| Drop a column or table | Only after no running version reads it (a later release) |
+| Change a column type | Add a new column, backfill, switch, drop the old one later |
+| Add a constraint | Add as `NOT VALID`, then `VALIDATE CONSTRAINT` in a separate migration |
+| Add an index on a large table | `CREATE INDEX CONCURRENTLY` (needs `-- flyway:executeInTransaction=false` in its own file) |
+
+## Money
+
+Amounts are `BIGINT` paise. Never `NUMERIC` or floating point.

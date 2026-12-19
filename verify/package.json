@@ -1,0 +1,20 @@
+{
+  "name": "storefront-verify",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Verification suite: runs every test and quality check for the whole repository and checks the documents.",
+  "type": "module",
+  "scripts": {
+    "all": "node run-all.mjs",
+    "docs": "node docs/verify-docs.mjs",
+    "diagrams": "node docs/check-diagrams.mjs",
+    "markdown": "markdownlint-cli2 \"../*.md\" \"../backend/docs/*.md\"",
+    "spelling": "cspell --no-progress --config cspell.json \"../*.md\" \"../backend/docs/*.md\""
+  },
+  "devDependencies": {
+    "cspell": "10.7.0",
+    "jsdom": "31.3.0",
+    "markdownlint-cli2": "0.25.0",
+    "mermaid": "13.0.0"
+  }
+}
