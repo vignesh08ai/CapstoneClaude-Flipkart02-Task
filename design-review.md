@@ -39,14 +39,14 @@ Severity: **High** = would cause wrong behaviour or a rework of the design. **Me
 | D-2 | Keep Redis, with guest carts stored in it (AOF persistence, failover replica) | Owner preference. Trade-off: Redis becomes an availability dependency for cart and checkout | Owner |
 | D-3 | Backend: Java 21 + Spring Boot | Transaction support, mature ecosystem | Owner |
 | D-4 | Keep a single transaction for stock deduction and payment, **for the mock gateway only**; redesign to reserve, pay, confirm before any real gateway | Simplest correct design today; known limit recorded | Owner |
-| D-5 | Frontend: Next.js with server-side rendering | SEO and performance for product pages | Reviewer (proposed, not objected to) |
+| D-5 | Frontend: Next.js with server-side rendering | SEO and performance for product pages | Reviewer, accepted by owner |
 | D-6 | Optimistic locking on sub-order status changes | Prevents cancel/ship races | Reviewer |
 | D-7 | Money as integer paise | Avoids rounding errors | Reviewer |
-| D-8 | RPO <= 5 min, RTO <= 1 hour | Not given in requirements; sensible for 99.9% | Reviewer (**needs confirmation**) |
+| D-8 | RPO <= 5 min, RTO <= 1 hour | Not given in requirements; sensible for 99.9% | Reviewer, accepted by owner |
 
 ## 4. Open Items
 
-1. **Confirm D-5 and D-8**, which I proposed and you have not yet explicitly agreed to.
+1. ~~Confirm D-5 and D-8.~~ **Resolved:** both accepted by the owner.
 2. ~~`requirements.md` out of step with the design.~~ **Resolved:** FR-4.2, FR-4.3, FR-5.1, FR-5.2 and FR-5.5 now describe per-shipment status and per-item returns.
 3. **Undefined business rules** (carried over): discount rules, delivery-charge rules, return windows per category, retention period for personal data.
 4. **Remaining risk from D-2:** if Redis is down, guests cannot use the cart or check out. Revisit if running Redis proves costly.
