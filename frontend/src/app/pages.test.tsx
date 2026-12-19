@@ -1,13 +1,14 @@
 import { act, screen } from "@testing-library/react";
 import { Suspense } from "react";
 import { axe } from "@/test/axe";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppLocale } from "@/i18n/routing";
 import { renderWithIntl } from "@/test/render";
 import CatchAll from "./[locale]/[...rest]/page";
 import NotFound from "./[locale]/not-found";
 import HomePage from "./[locale]/page";
 import SearchPage from "./[locale]/search/page";
+import type { RawParams } from "@/lib/catalogue";
 
 const setRequestLocale = vi.hoisted(() => vi.fn());
 vi.mock("next-intl/server", () => ({ setRequestLocale }));
@@ -32,7 +33,6 @@ async function renderPage(ui: React.ReactElement, locale: AppLocale = "en") {
 }
 
 const params = (locale: string) => Promise.resolve({ locale });
-const searchParams = (q?: string | string[]) => Promise.resolve({ q });
 
 describe("home page", () => {
   it.each([
@@ -55,45 +55,114 @@ describe("home page", () => {
 });
 
 describe("search page", () => {
-  it("shows a placeholder without a keyword", async () => {
-    await renderPage(<SearchPage params={params("en")} searchParams={searchParams()} />);
+  const backend = (body: unknown, status = 200) =>
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(body), { status }));
+  const result = (over: Record<string, unknown> = {}) => ({
+    items: [
+      { id: 1, title: "Kiraya Eco Kurta", brand: "Kiraya", categorySlug: "fashion", imageUrl: "https://placehold.co/600x600/png?text=K",
+        pricePaise: 129900, maxPricePaise: 129900, mrpPaise: 199900, discountPercent: 35, avgRating: 3.4, ratingCount: 111, inStock: true, returnable: true },
+    ],
+    page: 0, size: 20, totalItems: 1, totalPages: 1,
+    facets: { categories: [], brands: [], priceRange: { minPaise: null, maxPaise: null } }, ...over,
+  });
+  /** The page is an async server component: call it, then render what it returns. */
+  async function renderSearch(raw: RawParams, locale: AppLocale = "en") {
+    const ui = await SearchPage({ params: params(locale), searchParams: Promise.resolve(raw) });
+    return renderWithIntl(ui, locale);
+  }
+  const sent = (spy: ReturnType<typeof backend>) => new URL(String(spy.mock.calls[0][0]), "http://x");
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Search results" })).toBeInTheDocument();
-    expect(screen.queryByText(/You searched for/)).not.toBeInTheDocument();
+  afterEach(() => vi.restoreAllMocks());
+
+  it("fetches products from the backend and shows them", async () => {
+    const spy = backend(result());
+    await renderSearch({ q: "kurta" });
+
+    expect(screen.getByRole("heading", { level: 1, name: "Search results" })).toBeInTheDocument();
+    expect(screen.getByText("Kiraya Eco Kurta")).toBeInTheDocument();
+    expect(screen.getByText("₹1,299")).toBeInTheDocument();
+    expect(sent(spy).pathname).toBe("/api/v1/products");
+    expect(sent(spy).searchParams.get("q")).toBe("kurta");
+    expect(setRequestLocale).toHaveBeenCalledWith("en");
   });
 
-  it("repeats the keyword the visitor typed, in their language", async () => {
-    await renderPage(<SearchPage params={params("hi")} searchParams={searchParams("कुर्ता")} />, "hi");
+  it("asks for Hindi content and shows the keyword in Hindi", async () => {
+    const spy = backend(result());
+    await renderSearch({ q: "कुर्ता" }, "hi");
 
-    expect(await screen.findByText("आपने खोजा: कुर्ता")).toBeInTheDocument();
+    expect(sent(spy).searchParams.get("lang")).toBe("hi");
+    expect(screen.getByText("आपने खोजा: कुर्ता")).toBeInTheDocument();
+  });
+
+  it("passes filters, sort and page on in the backend's units", async () => {
+    const spy = backend(result());
+    await renderSearch({ category: ["fashion"], brand: "3", minPrice: "100", maxPrice: "2000", minRating: "4", sort: "price_asc", page: "2" });
+
+    const p = sent(spy).searchParams;
+    expect(p.getAll("category")).toEqual(["fashion"]);
+    expect(p.get("brand")).toBe("3");
+    expect(p.get("minPricePaise")).toBe("10000");
+    expect(p.get("maxPricePaise")).toBe("200000");
+    expect(p.get("minRating")).toBe("4");
+    expect(p.get("sort")).toBe("price_asc");
+    expect(p.get("page")).toBe("1");
+  });
+
+  it("shows the empty state when nothing matches", async () => {
+    backend(result({ items: [], totalItems: 0, totalPages: 0 }));
+    await renderSearch({ q: "zzz" });
+    expect(screen.getByRole("heading", { name: "No products found" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the server cannot be reached", () => vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"))],
+    ["the backend answers with an error", () => backend({ code: "INTERNAL_ERROR", message: "Something went wrong" }, 500)],
+  ])("shows a plain-language error when %s", async (_name, arrange) => {
+    arrange();
+    await renderSearch({ q: "kurta" });
+    expect(screen.getByRole("alert")).toHaveTextContent("We could not load the products");
+    expect(screen.queryByText(/TypeError|fetch failed|INTERNAL_ERROR/)).not.toBeInTheDocument();
+  });
+
+  it("does not hide a programming error as a 'try again' message", async () => {
+    // A 200 answer that is not JSON is not a network problem; it must not be shown as "the shop is not responding".
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("not json", { status: 200 }));
+    await expect(renderSearch({})).rejects.toThrow(SyntaxError);
   });
 
   it("shows markup typed into the search box as plain text, never as HTML", async () => {
+    backend(result({ items: [], totalItems: 0, totalPages: 0 }));
     const attack = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
-    const { container } = await renderPage(<SearchPage params={params("en")} searchParams={searchParams(attack)} />);
+    const { container } = await renderSearch({ q: attack });
 
-    expect(await screen.findByText(`You searched for: ${attack}`)).toBeInTheDocument();
+    expect(screen.getByText(`You searched for: ${attack}`)).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
     expect(container.querySelector("img")).toBeNull();
   });
 
-  it("uses only the first keyword when the parameter is repeated, and trims spaces", async () => {
-    await renderPage(<SearchPage params={params("en")} searchParams={searchParams(["  shirt  ", "ignored"])} />);
-
-    expect(await screen.findByText("You searched for: shirt")).toBeInTheDocument();
+  it("uses only the first keyword when repeated, trims spaces, and cuts it to 100 characters", async () => {
+    backend(result());
+    await renderSearch({ q: ["  shirt  ", "ignored"] });
+    expect(screen.getByText("You searched for: shirt")).toBeInTheDocument();
   });
 
   it("cuts an overlong keyword to the backend's 100-character limit", async () => {
-    await renderPage(<SearchPage params={params("en")} searchParams={searchParams("a".repeat(250))} />);
-
-    expect(await screen.findByText(`You searched for: ${"a".repeat(100)}`)).toBeInTheDocument();
+    const spy = backend(result());
+    await renderSearch({ q: "a".repeat(250) });
+    expect(sent(spy).searchParams.get("q")).toBe("a".repeat(100));
   });
 
   it("treats a blank keyword as no keyword", async () => {
-    await renderPage(<SearchPage params={params("en")} searchParams={searchParams("   ")} />);
-
-    await screen.findByRole("heading", { level: 1 });
+    const spy = backend(result());
+    await renderSearch({ q: "   " });
     expect(screen.queryByText(/You searched for/)).not.toBeInTheDocument();
+    expect(sent(spy).searchParams.has("q")).toBe(false);
+  });
+
+  it("has no accessibility violations with results", async () => {
+    backend(result());
+    const { container } = await renderSearch({ q: "kurta" });
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 

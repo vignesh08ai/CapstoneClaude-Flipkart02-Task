@@ -77,6 +77,8 @@ async function parseError(response: Response): Promise<ApiError> {
 
 export interface RequestOptions {
   signal?: AbortSignal;
+  /** Fetch cache mode. Server pages that show live stock and prices pass "no-store". */
+  cache?: RequestCache;
   /** Overrides the base URL (used by tests). */
   base?: string;
 }
@@ -116,6 +118,7 @@ async function request<T>(call: Call): Promise<T> {
       // The session cookie is HttpOnly and same-origin; the browser attaches it, scripts never see it.
       credentials: "same-origin",
       signal: call.signal,
+      cache: call.cache,
     });
   } catch (e) {
     throw new NetworkError(e);

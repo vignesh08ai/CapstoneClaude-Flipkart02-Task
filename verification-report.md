@@ -2,15 +2,15 @@
 
 **Result: PASS.** 15 of 15 steps passed.
 
-Run on 2026-12-19 against commit `514d8b9` with 3 uncommitted changes, on Windows_NT 10.0.26300, Node v26.15.0, openjdk version 21.0.13.1 2026-11-17 LTS.
+Run on 2026-12-19 against commit `334926c` with 23 uncommitted changes, on Windows_NT 10.0.26300, Node v26.15.0, openjdk version 21.0.13.1 2026-11-17 LTS.
 To produce a new one: `cd verify`, `npm install`, then `node run-all.mjs --publish`.
 
 ## 1. Steps
 
 | Step | Result | Time |
 |---|---|---|
-| Backend: build, all unit and integration tests, coverage gate | pass | 69s |
-| Backend: known vulnerabilities in Maven dependencies (OSV) | pass | 9s |
+| Backend: build, all unit and integration tests, coverage gate | pass | 120s |
+| Backend: known vulnerabilities in Maven dependencies (OSV) | pass | 11s |
 | Frontend: lint, including accessibility rules | pass | 2s |
 | Frontend: type check | pass | 2s |
 | Frontend: all tests, accessibility checks, coverage gate | pass | 4s |
@@ -21,19 +21,19 @@ To produce a new one: `cd verify`, `npm install`, then `node run-all.mjs --publi
 | Documents: structure, references, consistency, traceability, facts | pass | 0s |
 | Documents: every diagram is valid | pass | 1s |
 | Documents: Markdown style | pass | 1s |
-| Documents: spelling | pass | 2s |
-| Document checks: self-test (damage a copy, confirm it is noticed) | pass | 8s |
-| Verification tooling: known vulnerabilities (moderate or worse fails) | pass | 2s |
+| Documents: spelling | pass | 1s |
+| Document checks: self-test (damage a copy, confirm it is noticed) | pass | 7s |
+| Verification tooling: known vulnerabilities (moderate or worse fails) | pass | 3s |
 
 ## 2. Code
 
 **Backend:** 206 tests in 21 test classes, 0 failing, 0 skipped. Unit and integration tests together; the integration tests run on a real PostgreSQL.
 Coverage: 97.6% of lines (766 of 785) and 86.8% of branches (283 of 326). The build fails below 95% lines or 84% branches.
 
-**Frontend:** 112 tests, 0 failing, including automated accessibility checks in English and Hindi.
-Coverage: 99.24% of lines, 95.4% of branches, 100% of functions. The build fails below 97% lines or 92% branches.
+**Frontend:** 160 tests, 0 failing, including automated accessibility checks in English and Hindi.
+Coverage: 99.48% of lines, 97.87% of branches, 100% of functions. The build fails below 97% lines or 92% branches.
 
-**End-to-end smoke test** of the real production build: 31 checks passed, 0 failed (redirects, language, 404 pages, escaping of hostile search text, the /api proxy).
+**End-to-end smoke test** of the real production build: 45 checks passed, 0 failed (redirects, language, 404 pages, escaping of hostile search text, the /api proxy).
 
 **Dependencies:** 130 Maven libraries (82 shipped, 48 used only by tests) were checked against the OSV vulnerability database: none has a known vulnerability. The npm packages were checked with `npm audit`.
 
@@ -50,7 +50,7 @@ The verification tooling itself has 4 low-severity advisories (a math renderer i
 | Traceability | 3 of 3 |
 | Facts | 12 of 12 |
 
-- 146 files were checked for damaged text (Hindi, ₹ and arrows survive intact).
+- 155 files were checked for damaged text (Hindi, ₹ and arrows survive intact).
 - 9 diagrams were parsed with Mermaid's own grammar; 0 are invalid.
 - 10 documents were spell-checked.
 - The checks themselves were tested: 38 deliberate mistakes (a wrong return window, a missing task, a broken table, a made-up endpoint, a dependency cycle, garbled text and more) were put into a copy of the documents, and every one was noticed by the right check.
@@ -61,9 +61,9 @@ Every requirement in `requirements.md`, the tasks that build it, whether it is b
 
 | Requirement | Tasks | State | Tests that name it |
 |---|---|---|---|
-| FR-1.1 | T09, T10, T13 | Partly built | ProductSearchIT.java, RequirementsAcceptanceIT.java |
-| FR-1.2 | T09, T10, T13 | Partly built | ProductSearchIT.java, RequirementsAcceptanceIT.java |
-| FR-1.3 | T09, T10, T13 | Partly built | ProductSearchIT.java, RequirementsAcceptanceIT.java |
+| FR-1.1 | T09, T10, T13 | Built | ProductSearchIT.java, RequirementsAcceptanceIT.java |
+| FR-1.2 | T09, T10, T13 | Built | ProductSearchIT.java, RequirementsAcceptanceIT.java |
+| FR-1.3 | T09, T10, T13 | Built | ProductSearchIT.java, RequirementsAcceptanceIT.java |
 | FR-1.4 | T09, T11, T14 | Partly built | ProductDetailIT.java, RequirementsAcceptanceIT.java |
 | FR-1.5 | T09, T11, T14 | Partly built | RequirementsAcceptanceIT.java |
 | FR-1.6 | T09, T11, T14 | Partly built | ProductDetailIT.java, RequirementsAcceptanceIT.java |
@@ -107,7 +107,7 @@ Every requirement in `requirements.md`, the tasks that build it, whether it is b
 | NFR-8d | T37 | Planned | none yet |
 | NFR-9 | T04 | Built | ApiConventionsIT.java, ErrorHandlingIT.java, RequirementsAcceptanceIT.java, SearchRobustnessIT.java |
 
-Summary of 45 requirements: 14 partly built, 22 planned, 7 on hold, 2 built.
+Summary of 45 requirements: 5 built, 11 partly built, 22 planned, 7 on hold.
 "Tests that name it" lists tests whose name or comments cite the requirement.
 
 ### Built, but no test cites it
@@ -120,27 +120,27 @@ These are implemented (fully or in part) but no test names them. For some, the b
 
 | Test class | Tests | Failed | Seconds |
 |---|---|---|---|
-| session.GuestSessionIT | 32 | 0 | 0.5 |
-| catalogue.ProductSearchIT | 29 | 0 | 2.6 |
-| catalogue.CatalogueImportValidationIT | 27 | 0 | 1.1 |
-| RequirementsAcceptanceIT | 16 | 0 | 3.9 |
-| session.SessionTokensTest | 13 | 0 | 0.1 |
-| common.ApiConventionsIT | 12 | 0 | 0.7 |
-| catalogue.ProductDetailIT | 10 | 0 | 1.3 |
-| catalogue.CatalogueImporterIT | 8 | 0 | 21.5 |
-| common.FixedWindowRateLimiterTest | 8 | 0 | 0.0 |
-| catalogue.importer.CatalogueSeedRunnerIT | 6 | 0 | 2.7 |
+| session.GuestSessionIT | 32 | 0 | 1.0 |
+| catalogue.ProductSearchIT | 29 | 0 | 5.5 |
+| catalogue.CatalogueImportValidationIT | 27 | 0 | 2.5 |
+| RequirementsAcceptanceIT | 16 | 0 | 8.2 |
+| session.SessionTokensTest | 13 | 0 | 0.2 |
+| common.ApiConventionsIT | 12 | 0 | 1.3 |
+| catalogue.ProductDetailIT | 10 | 0 | 2.1 |
+| catalogue.CatalogueImporterIT | 8 | 0 | 36.4 |
+| common.FixedWindowRateLimiterTest | 8 | 0 | 0.1 |
+| catalogue.importer.CatalogueSeedRunnerIT | 6 | 0 | 5.0 |
 | common.DiscountsTest | 6 | 0 | 0.0 |
-| catalogue.SeedSearchIT | 5 | 0 | 3.8 |
-| common.ErrorHandlingIT | 5 | 0 | 0.1 |
+| catalogue.SeedSearchIT | 5 | 0 | 7.2 |
+| common.ErrorHandlingIT | 5 | 0 | 0.2 |
 | common.RequestHasherTest | 5 | 0 | 0.0 |
-| session.SessionRateLimitIT | 5 | 0 | 0.9 |
-| session.SessionConcurrencyIT | 4 | 0 | 0.2 |
-| catalogue.SearchRobustnessIT | 3 | 0 | 13.4 |
-| common.ApiDocsDisabledIT | 3 | 0 | 0.9 |
-| common.HealthIT | 3 | 0 | 0.0 |
+| session.SessionRateLimitIT | 5 | 0 | 2.0 |
+| session.SessionConcurrencyIT | 4 | 0 | 0.8 |
+| catalogue.SearchRobustnessIT | 3 | 0 | 26.9 |
+| common.ApiDocsDisabledIT | 3 | 0 | 1.7 |
+| common.HealthIT | 3 | 0 | 0.1 |
 | common.MigrationIT | 3 | 0 | 0.0 |
-| session.SessionCleanupIT | 3 | 0 | 0.0 |
+| session.SessionCleanupIT | 3 | 0 | 0.1 |
 
 ## 6. What this suite does not prove
 

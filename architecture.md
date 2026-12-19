@@ -74,7 +74,7 @@ flowchart TB
 
 | Component | Responsibilities | Requirements |
 |---|---|---|
-| **Web frontend** | Search/filter UI, product page with variant selector, cart, checkout, order timeline, return/cancel screens; language switch (EN/HI), INR formatting, accessible and responsive layout; polls order status every <= 30 s | FR-1.x to FR-5.x, NFR-5, 6, 7 |
+| **Web frontend** | Search/filter UI (server-rendered results, T13), product page with variant selector, cart, checkout, order timeline, return/cancel screens; language switch (EN/HI), INR formatting, accessible and responsive layout; polls order status every <= 30 s | FR-1.x to FR-5.x, NFR-5, 6, 7 |
 | **CDN / object storage** | Serves product images and static bundles | NFR-1 |
 | **Load balancer / gateway** | TLS termination (HTTPS only), routing, health checks, basic rate limiting | NFR-3, NFR-8 |
 | **API layer** | Request validation, authentication/guest-session resolution, error mapping, idempotency-key handling, OpenAPI contract | FR-3.6, NFR-8, NFR-9 |
@@ -157,6 +157,8 @@ sequenceDiagram
     D-->>A: counts
     A-->>U: results, facets, pagination
 ```
+
+The results page is rendered on the server (T13): the Next.js server calls this endpoint directly, so products are in the HTML without JavaScript. Filters and sorting are a plain GET form, and every choice (including price in whole rupees and a 1-based page number) lives in the page address; the page converts rupees to paise and drops any value the API would reject. If the API cannot be reached the page shows a plain-language error with a retry link instead of failing (decision D-22).
 
 There is no cache in the first release. If load tests ever show a need (task T12), a Redis cache for hot queries can be added in front of the database without changing this flow.
 
